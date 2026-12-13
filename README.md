@@ -39,6 +39,8 @@ Keys are read only on the server. Modules that hold them import `server-only`, s
 | `pnpm typecheck` | Generate route types and run `tsc` |
 | `pnpm lint` | ESLint |
 | `pnpm fixtures:record` | Re-record API responses into `test/fixtures` (uses `.env.local`) |
+| `pnpm --silent snapshot --pools 20 --minutes 60` | Analyze the current trending pools over one common window and write a ranked snapshot to `data/snapshots/`. Needs a Helius RPC URL. |
+| `pnpm --silent snapshot --replay <window-id>` | Re-run the analysis on a cached window in `.cache/windows/` without API calls |
 
 ## Reading a pool report
 
