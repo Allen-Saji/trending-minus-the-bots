@@ -9,6 +9,9 @@ Work in progress. Implemented so far:
 - Trader resolution: CoinGecko reports a signer (usually the fee payer) as the trade's sender. When a relayer pays the fee, the trade is reattributed to the signer whose token balance moved.
 - Per-wallet trading features: two-sidedness in USD and tokens, timing and size regularity, sub-dollar trades.
 
+- Responsive landing page with illustrative trade patterns and a light/dark theme.
+- Pool analysis with signer attribution, cyclic swaps, provisional wash trading and maker padding signals, and direct funding clusters.
+
 ## Setup
 
 Requires Node.js 22+ and pnpm.
@@ -30,10 +33,24 @@ Keys are read only on the server. Modules that hold them import `server-only`, s
 
 | Command | What it does |
 |---|---|
+| `pnpm dev` | Run the landing page locally |
+| `pnpm --silent analyze:pool [pool-address]` | Print a JSON report on recent trades for a Solana pool. Defaults to the first trending pool. |
 | `pnpm test` | Unit and property tests on recorded mainnet data |
 | `pnpm typecheck` | Generate route types and run `tsc` |
 | `pnpm lint` | ESLint |
 | `pnpm fixtures:record` | Re-record API responses into `test/fixtures` (uses `.env.local`) |
+
+## Reading a pool report
+
+Each run checks up to 120 unique transactions, inspects up to four candidate blocks and traces up to 20 candidate wallets. The sample favors small buys, repeated activity and large trades. It is unsuitable for extrapolating percentages to the entire pool. Each row includes a transaction signature, the reported sender, attribution source and one volume bucket.
+
+- `arbitrage` requires a linked swap route with a positive wrapped SOL or USDC balance change and no net base tokens. The wrapped SOL check includes the signer's native SOL change. USDC gains exclude network fees.
+- `possibleSandwich` requires three consecutive transactions in Solana block order. The same signer must reverse the exact base quantity at a gross quote gain around another trader getting a worse fill. Only the outer trades count. The rule skips slots with more than three observed pool trades.
+- `suspectedWash` looks for repeated losing round trips with similar sizes and little change in position. The regular pattern requires at least five matched rounds and losses on at least 80% of them. An irregular sequence must contain at least ten exact buy-then-sell pairs with an estimated loss of at least 0.1% on every pair. USD spreads approximate losses and cannot establish intent.
+- `makerPadding` looks for a burst of small buys by recently funded wallets with a common direct funder.
+- `unflagged` means a signer was identified but the rules did not match. `unresolved` includes unsampled trades, ambiguous ownership and missing or failed transactions.
+
+These signals are provisional. A shared fee payer alone does not establish common ownership. The coverage section reports the shares of trade count and USD volume attributed to signers or cycles. Both are fractions from 0 to 1, or null for an empty denominator. Funding traces stop at one page of 100 signatures and require a direct SOL transfer to an empty wallet. Check `fundingStatus` for capped histories, unavailable evidence, skipped wallets and errors.
 
 ## Data
 

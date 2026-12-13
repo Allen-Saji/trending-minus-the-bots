@@ -10,6 +10,7 @@
     "typecheck": "next typegen && tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
+    "analyze:pool": "tsx --conditions=react-server --env-file-if-exists=.env.local scripts/analyze-pool.ts",
     "fixtures:record": "tsx --conditions=react-server --env-file-if-exists=.env.local scripts/record-fixtures.ts"
   },
   "dependencies": {
