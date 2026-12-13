@@ -36,16 +36,26 @@ describe("pool analysis on recorded Solana transactions", () => {
     expect(() => JSON.stringify(result)).not.toThrow();
   });
 
-  it("rejects a flat position without matching legs or a net gain", async () => {
-    for (const change of ["missing", "loss"]) {
+  it("leaves a flat position unresolved when the transfer legs are missing", async () => {
+    for (const change of ["missing"]) {
       const tx = structuredClone(direct.tx);
       if (change === "missing") tx.meta!.innerInstructions = [];
-      else tx.meta!.postBalances[0] -= 100000;
       const reader = rpc();
       reader.getTransaction.mockResolvedValue(tx);
       const report = await analyzePool([direct.trade], direct.base, reader);
       expect(report.rows[0]).toMatchObject({ source: "reported", bucket: "unresolved" });
     }
+  });
+
+  it("labels a flat losing route through other pools as arbitrage", async () => {
+    const tx = structuredClone(direct.tx);
+    tx.meta!.postBalances[0] -= 100000;
+    const reader = rpc();
+    reader.getTransaction.mockResolvedValue(tx);
+    const report = await analyzePool([direct.trade], direct.base, reader);
+    expect(report.rows[0]).toMatchObject({ source: "pass-through", bucket: "arbitrage", confidence: "high" });
+    expect(report.rows[0].passThrough).toMatchObject({ kind: "cycle" });
+    expect(report.rows[0].passThrough!.quoteNet).toBeLessThan(0);
   });
 
   it("deduplicates repeated IDs and fetches a shared signature once", async () => {
@@ -91,7 +101,7 @@ describe("pool analysis on recorded Solana transactions", () => {
   it("conserves all USD volume including unresolved rows", () => {
     fc.assert(fc.property(fc.array(fc.record({
       volumeUsd: fc.integer({ min: 0, max: 1_000_000 }),
-      bucket: fc.constantFrom("arbitrage", "possibleSandwich", "suspectedWash", "makerPadding", "unflagged", "unresolved"),
+      bucket: fc.constantFrom("arbitrage", "routing", "possibleSandwich", "suspectedWash", "makerPadding", "unflagged", "unresolved"),
     })), rows => {
       expect(Object.values(splitVolume(rows)).reduce((a,b) => a+b, 0)).toBe(rows.reduce((a,t) => a+t.volumeUsd, 0));
     }));

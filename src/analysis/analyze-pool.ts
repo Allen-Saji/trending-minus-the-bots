@@ -1,28 +1,38 @@
 import type { PoolTrade } from "@/lib/coingecko/types";
-import type { SolanaRpc } from "@/lib/solana/rpc";
+import type { IndexedTransaction, SolanaRpc } from "@/lib/solana/rpc";
 import { resolveTrader, summarizeTransaction } from "@/lib/solana/transaction";
-import { findCycle, type Cycle } from "./arbitrage";
-import { inspectFunding, type Funding, type FundingResult } from "./funding";
-import { fundingClusters, washEvidence } from "./patterns";
+import { findCycle, findIndirect, findPassThrough, type Cycle, type PassThrough } from "./arbitrage";
+import { inspectFirstFunding, inspectFunding, type Funding, type FundingResult } from "./funding";
+import { churnEvidence, fundingClusters, paddingEvidence, washEvidence } from "./patterns";
 import type { WalletTrade } from "./types";
 import { computeWalletFeatures } from "./wallet-features";
 import { inspectSandwiches } from "./sandwich";
 import { sampleTransactions } from "./sample";
 import { toWalletTrades } from "./wallet-trades";
 
-type Reader = Pick<SolanaRpc, "getTransaction" | "getSignaturesForAddress"> & Partial<Pick<SolanaRpc, "getBlockSignatures">>;
-type Source = "unsampled" | "unavailable" | "failed" | "rpc-error" | "reported" | "signer-balance" | "cycle";
+type Reader = Pick<SolanaRpc, "getTransaction" | "getSignaturesForAddress"> &
+  Partial<Pick<SolanaRpc, "getBlockSignatures" | "getFirstTransactions">>;
+type Source = "unsampled" | "unavailable" | "failed" | "rpc-error" | "reported" | "signer-balance" | "cycle" | "pass-through" | "holder" | "hop";
 interface Attribution {
   source: Source;
   payer?: string;
   trader?: string;
   cycle?: Cycle;
+  passThrough?: PassThrough;
 }
 
 export interface AnalysisOptions {
   maxTransactions?: number;
   maxFundingChecks?: number;
   maxBlockChecks?: number;
+  /** The pool's own address, kept with the report. */
+  pool?: string;
+  /** Decoded transactions already fetched for this window, keyed by signature. Skips per-trade RPC calls. */
+  prefetched?: ReadonlyMap<string, IndexedTransaction>;
+  /** Length of the observation window. Defaults to the span of the trades. */
+  windowMs?: number;
+  /** First-funding results from earlier runs. Funding history never changes, so the caller may persist this. */
+  fundingCache?: Map<string, FundingResult>;
 }
 
 /** Rate limiting lives in the RPC client. Also bound the number of in-flight requests. */
@@ -45,7 +55,16 @@ async function attribute(rpc: Reader, group: PoolTrade[], base: string): Promise
   if (group.some(row => (row.fromToken === base ? row.toToken : row.fromToken) !== quote)) return { source: "reported", payer };
   const cycle = findCycle(tx, summary, base, quote);
   if (cycle) return { source: "cycle", payer, trader: cycle.wallet, cycle };
+  // No net position change for the signer: not demand for this token, whatever the profit.
+  const passThrough = findPassThrough(tx, summary, base, quote);
+  if (passThrough) return { source: "pass-through", payer, trader: passThrough.wallet, passThrough };
   const signers = summary.tokenDeltas.filter(d => d.mint === base && summary.signers.includes(d.owner));
+  if (signers.length === 0) {
+    const sides = new Set(group.map(row => row.kind));
+    const amount = group.reduce((a, row) => a + (row.toToken === base ? row.toAmount : row.fromAmount), 0);
+    const indirect = sides.size === 1 ? findIndirect(summary, base, quote, amount, group[0].kind) : null;
+    if (indirect) return { source: indirect.kind, payer, trader: indirect.wallet };
+  }
   if (signers.length !== 1 || group.some(row => (signers[0].delta > 0) !== (row.toToken === base))) {
     return { source: "reported", payer };
   }
@@ -53,17 +72,26 @@ async function attribute(rpc: Reader, group: PoolTrade[], base: string): Promise
   return { source, payer, trader };
 }
 
-export type Bucket = "arbitrage" | "possibleSandwich" | "suspectedWash" | "makerPadding" | "unflagged" | "unresolved";
+export type Bucket = "arbitrage" | "routing" | "possibleSandwich" | "suspectedWash" | "makerPadding" | "unflagged" | "unresolved";
 
 export function splitVolume(rows: readonly { bucket: Bucket; volumeUsd: number }[]) {
-  const usd = { arbitrage: 0, possibleSandwich: 0, suspectedWash: 0, makerPadding: 0, unflagged: 0, unresolved: 0 };
+  const usd = { arbitrage: 0, routing: 0, possibleSandwich: 0, suspectedWash: 0, makerPadding: 0, unflagged: 0, unresolved: 0 };
   for (const row of rows) usd[row.bucket] += row.volumeUsd;
   return usd;
 }
 
 /** One pool and one observation window. No extrapolation from sampled signatures to other trades. */
-export async function analyzePool(trades: readonly PoolTrade[], base: string, rpc: Reader, options: AnalysisOptions = {}) {
-  const { maxTransactions = 120, maxFundingChecks = 20, maxBlockChecks = 4 } = options;
+/** Serve prefetched transactions first. Fall back to the RPC for anything the window query missed. */
+function withPrefetched(rpc: Reader, prefetched: ReadonlyMap<string, IndexedTransaction>): Reader {
+  const reader = Object.create(rpc) as Reader;
+  reader.getTransaction = async (signature: string) => prefetched.get(signature) ?? rpc.getTransaction(signature);
+  return reader;
+}
+
+export async function analyzePool(trades: readonly PoolTrade[], base: string, source: Reader, options: AnalysisOptions = {}) {
+  const { prefetched, fundingCache } = options;
+  const rpc = prefetched ? withPrefetched(source, prefetched) : source;
+  const { maxTransactions = prefetched ? Number.MAX_SAFE_INTEGER : 120, maxFundingChecks = 20, maxBlockChecks = 4 } = options;
   for (const n of [maxTransactions, maxFundingChecks, maxBlockChecks]) {
     if (!Number.isSafeInteger(n) || n < 0) throw new RangeError("RPC limits must be non-negative integers");
   }
@@ -90,13 +118,15 @@ export async function analyzePool(trades: readonly PoolTrade[], base: string, rp
   for (const [hash, a] of evidence) if (a.trader) resolved.set(hash, a.trader);
   const normalized = toWalletTrades(unique, base, resolved);
   const signerTrades = normalized.filter(t => evidence.get(t.txHash)?.source === "signer-balance");
-  const sandwiches = await inspectSandwiches(unique, new Map(signerTrades.map(t => [t.txHash, t.wallet])), rpc, maxBlockChecks);
+  // A negative index marks a transaction fetched without its block position.
+  const positions = prefetched && new Map([...prefetched].filter(([, tx]) => tx.transactionIndex >= 0).map(([hash, tx]) => [hash, tx.transactionIndex]));
+  const sandwiches = await inspectSandwiches(unique, new Map(signerTrades.map(t => [t.txHash, t.wallet])), rpc, maxBlockChecks, positions);
   const outerLegs = new Set(sandwiches.matches.flatMap(m => [m.entry, m.exit]));
   const verified = signerTrades.filter(t => !outerLegs.has(t.txHash));
   // A partial observation of a known sender can hide intervening buys or sells.
   const partial = new Set(normalized.filter(t => {
     const source = evidence.get(t.txHash)?.source;
-    return source !== "signer-balance" && source !== "cycle";
+    return source !== "signer-balance" && source !== "cycle" && source !== "pass-through" && source !== "hop";
   }).map(t => t.wallet));
   const byWallet = new Map<string, WalletTrade[]>();
   for (const t of verified) {
@@ -105,48 +135,79 @@ export async function analyzePool(trades: readonly PoolTrade[], base: string, rp
     byWallet.set(t.wallet, group);
   }
   const features = computeWalletFeatures(verified);
+  const span = unique.reduce((r, t) => ({ min: Math.min(r.min, t.timestamp), max: Math.max(r.max, t.timestamp) }), { min: Infinity, max: -Infinity });
+  const windowMs = options.windowMs ?? (unique.length ? span.max - span.min : 0);
   const wash = new Map<string, NonNullable<ReturnType<typeof washEvidence>>>();
+  const churn = new Map<string, NonNullable<ReturnType<typeof churnEvidence>>>();
+  const spam = new Map<string, NonNullable<ReturnType<typeof paddingEvidence>>>();
   const candidates = [];
   for (const f of features) {
     if (partial.has(f.wallet)) continue;
-    const hit = washEvidence(byWallet.get(f.wallet)!);
+    const own = byWallet.get(f.wallet)!;
+    const padded = paddingEvidence(own);
+    if (padded) spam.set(f.wallet, padded);
+    const churned = padded ? null : churnEvidence(own, verified, windowMs);
+    if (churned) churn.set(f.wallet, churned);
+    if (churned || padded) {
+      // Wallet age and funder are evidence for the label, not part of the rule.
+      candidates.push(f.wallet);
+      continue;
+    }
+    const hit = washEvidence(own);
     if (hit) wash.set(f.wallet, hit);
     if (hit || (f.tradeCount === 1 && f.buyCount === 1 && f.tinyTradeCount === 1) ||
       (f.tradeCount >= 5 && (f.dominantSizeShare ?? 0) >= 0.8)) candidates.push(f.wallet);
   }
   const funding = new Map<string, Funding>();
-  const checks = candidates.slice(0, maxFundingChecks);
+  const cached = candidates.filter(w => fundingCache?.has(w));
+  const checks = [...cached, ...candidates.filter(w => !fundingCache?.has(w)).slice(0, maxFundingChecks)];
   const receipts = await batch(checks, async (wallet): Promise<FundingResult> => {
+    const hit = fundingCache?.get(wallet);
+    if (hit) return hit;
     try {
-      return await inspectFunding(rpc, wallet);
+      // Full history from the first transaction when the RPC supports it; else one capped page.
+      const result = rpc.getFirstTransactions
+        ? await inspectFirstFunding({ getFirstTransactions: rpc.getFirstTransactions.bind(rpc) }, wallet)
+        : await inspectFunding(rpc, wallet);
+      if (result.status !== "rpc-error") fundingCache?.set(wallet, result);
+      return result;
     } catch {
       return { status: "rpc-error" };
     }
   });
   receipts.forEach((r, i) => { if (r.status === "direct") funding.set(checks[i], r.receipt); });
-  const fundingStatus = Object.fromEntries(candidates.map((w, i) => [w, receipts[i]?.status ?? "skipped"]));
+  const statusByWallet = new Map(checks.map((w, i) => [w, receipts[i].status]));
+  const fundingStatus = Object.fromEntries(candidates.map(w => [w, statusByWallet.get(w) ?? "skipped"]));
   const clusters = fundingClusters(verified, funding);
   const padding = new Set(clusters.flatMap(c => c.padding));
+  const spamSignatures = new Set([...spam.values()].flatMap(hit => hit.matched));
   // Attribute only the actual pairs. Other trades by the same wallet or
   // an unrelated member of a shared funding cluster remain unflagged.
   const washSignatures = new Set([
     ...[...wash.values()].flatMap(hit => hit.matched),
     ...clusters.flatMap(c => c.wash?.matched ?? []),
+    ...[...churn.values()].flatMap(hit => hit.matched),
   ]);
   const rows = normalized.map((t, i) => {
     const a = evidence.get(t.txHash);
     const confirmed = a?.source === "signer-balance";
     let bucket: Bucket = "unresolved";
     if (a?.cycle) bucket = "arbitrage";
+    else if (a?.passThrough) bucket = a.passThrough.kind === "same-pool" ? "suspectedWash" : a.passThrough.kind === "cycle" ? "arbitrage" : "routing";
+    else if (a?.source === "hop") bucket = "routing";
+    // A directional trade delivered to a non-signing holder: real demand, but outside the wallet rules.
+    else if (a?.source === "holder") bucket = "unflagged";
     else if (outerLegs.has(t.txHash)) bucket = "possibleSandwich";
     else if (confirmed) {
-      if (padding.has(t.wallet)) bucket = "makerPadding";
+      if (padding.has(t.wallet) || spamSignatures.has(t.txHash)) bucket = "makerPadding";
       else if (washSignatures.has(t.txHash)) bucket = "suspectedWash";
       else bucket = "unflagged";
     }
     return {
       ...t, reported: unique[i].txFrom, payer: a?.payer, source: a?.source ?? "unsampled",
-      cycle: a?.cycle, bucket, confidence: a?.cycle ? "high" : (bucket === "unflagged" || bucket === "unresolved") ? null : "medium",
+      cycle: a?.cycle, passThrough: a?.passThrough, bucket,
+      confidence: a?.cycle || a?.passThrough?.kind === "same-pool" || a?.passThrough?.kind === "cycle" ? "high"
+        : (bucket === "unflagged" || bucket === "unresolved") ? null : "medium",
     } as const;
   });
   const volumeUsd = splitVolume(rows);
@@ -154,7 +215,7 @@ export async function analyzePool(trades: readonly PoolTrade[], base: string, rp
   const unresolvedTrades = rows.filter(t => t.bucket === "unresolved").length;
   return {
     rows, volumeUsd, features, clusters, sandwiches,
-    wash: Object.fromEntries(wash), funding: Object.fromEntries(funding), fundingStatus,
+    wash: Object.fromEntries(wash), churn: Object.fromEntries(churn), spam: Object.fromEntries(spam), funding: Object.fromEntries(funding), fundingStatus,
     coverage: {
       signatures: grouped.size, attempted: sample.length,
       rpcErrors: results.filter(a => a.source === "rpc-error").length,

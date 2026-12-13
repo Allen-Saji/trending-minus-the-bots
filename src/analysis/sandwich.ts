@@ -21,6 +21,8 @@ export async function inspectSandwiches(
   signers: ReadonlyMap<string, string>,
   rpc: Partial<Pick<SolanaRpc, "getBlockSignatures">>,
   limit: number,
+  /** Known block positions (`transactionIndex`) by signature. Avoids a getBlock call when all three are present. */
+  known?: ReadonlyMap<string, number>,
 ) {
   const slots = new Map<number, PoolTrade[]>();
   for (const t of trades) {
@@ -36,20 +38,25 @@ export async function inspectSandwiches(
     if (wallets.includes(undefined) || new Set(wallets).size !== 2) continue;
     if (new Set(rows.map(t => t.kind)).size !== 2) continue;
     candidates++;
-    if (!rpc.getBlockSignatures || checked >= limit) continue;
-    checked++;
-    let signatures;
-    try {
-      signatures = await rpc.getBlockSignatures(slot);
-    } catch {
-      unavailable++;
-      continue;
+    let positions: ReadonlyMap<string, number>;
+    if (known && rows.every(t => known.has(t.txHash))) {
+      positions = known;
+    } else {
+      if (!rpc.getBlockSignatures || checked >= limit) continue;
+      checked++;
+      let signatures;
+      try {
+        signatures = await rpc.getBlockSignatures(slot);
+      } catch {
+        unavailable++;
+        continue;
+      }
+      if (!signatures || rows.some(t => !signatures.includes(t.txHash))) {
+        unavailable++;
+        continue;
+      }
+      positions = new Map(signatures.map((s, i) => [s, i]));
     }
-    if (!signatures || rows.some(t => !signatures.includes(t.txHash))) {
-      unavailable++;
-      continue;
-    }
-    const positions = new Map(signatures.map((s, i) => [s, i]));
     const [first, middle, last] = rows.sort((a,b) => positions.get(a.txHash)! - positions.get(b.txHash)!);
     if (positions.get(last.txHash)! - positions.get(first.txHash)! !== 2) continue;
     const wallet = signers.get(first.txHash)!;

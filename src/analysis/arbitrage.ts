@@ -67,3 +67,77 @@ export function findCycle(tx: ParsedTransaction, summary: TransactionSummary, ba
   }
   return null;
 }
+
+export interface PassThrough {
+  wallet: string;
+  /**
+   * same-pool: bought from and sold back into one pool vault within one transaction.
+   * cycle: routed through other pools and ended in the starting asset, at a gain or a loss.
+   * routing: an intermediate hop in a trade between two other tokens.
+   */
+  kind: "same-pool" | "cycle" | "routing";
+  /** Owners of the token accounts the base token came from and went to. */
+  from: string[];
+  to: string[];
+  /** Net change in the quote token, with native SOL folded in for wrapped SOL. Includes network fees. */
+  quoteNet: number;
+}
+
+function signerQuoteNet(summary: TransactionSummary, wallet: string, quote: string) {
+  const quoteDelta = summary.tokenDeltas.find(d => d.owner === wallet && d.mint === quote)?.delta ?? 0;
+  return quote === WSOL ? quoteDelta + (summary.solDeltas.get(wallet) ?? 0) / 1e9 : quoteDelta;
+}
+
+/**
+ * A signer received and sent the base token in one transaction and ended with
+ * no net change. The caller already knows from the trade row that the
+ * transaction traded this pool.
+ */
+export function findPassThrough(tx: ParsedTransaction, summary: TransactionSummary, base: string, quote: string): PassThrough | null {
+  if (!tx.meta || summary.failed) return null;
+  const legs = tokenTransfers(tx).filter(l => l.mint === base);
+  for (const wallet of summary.signers) {
+    if (summary.tokenDeltas.some(d => d.owner === wallet && d.mint === base)) continue;
+    const incoming = legs.filter(l => l.to === wallet);
+    const outgoing = legs.filter(l => l.from === wallet);
+    if (!incoming.length || !outgoing.length) continue;
+    const vaults = new Set([...incoming.map(l => l.fromAccount), ...outgoing.map(l => l.toAccount)]);
+    const others = summary.tokenDeltas.filter(d => d.owner === wallet && d.mint !== base && d.mint !== quote && d.mint !== WSOL);
+    const kind = vaults.size === 1 ? "same-pool" : others.length === 0 ? "cycle" : "routing";
+    return {
+      wallet, kind,
+      from: [...new Set(incoming.map(l => l.from))], to: [...new Set(outgoing.map(l => l.to))],
+      quoteNet: signerQuoteNet(summary, wallet, quote),
+    };
+  }
+  return null;
+}
+
+/**
+ * No signer holds the base token before or after. Two shapes remain:
+ * holder: one non-signing account received (or sent) the whole amount and no other token,
+ *   for example a smart wallet controlled by the signer. A directional trade.
+ * hop: the base moved only between other pools while a signer swapped two other tokens.
+ */
+export function findIndirect(
+  summary: TransactionSummary, base: string, quote: string, baseAmount: number, direction: "buy" | "sell",
+): { kind: "holder"; wallet: string } | { kind: "hop"; wallet: string } | null {
+  if (summary.failed || baseAmount <= 0) return null;
+  if (summary.tokenDeltas.some(d => d.mint === base && summary.signers.includes(d.owner))) return null;
+  const sign = direction === "buy" ? 1 : -1;
+  const holders = summary.tokenDeltas.filter(d => {
+    if (d.mint !== base || summary.signers.includes(d.owner) || d.delta * sign < baseAmount * 0.99) return false;
+    // A pool trades one token for another, so it always shows a second change. A holder shows only the base token.
+    return !summary.tokenDeltas.some(o => o.owner === d.owner && o.mint !== base);
+  });
+  if (holders.length === 1) return { kind: "holder", wallet: holders[0].owner };
+  for (const wallet of summary.signers) {
+    const others = summary.tokenDeltas.filter(d => d.owner === wallet && d.mint !== base && d.mint !== quote && d.mint !== WSOL);
+    const gained = others.some(d => d.delta > 0);
+    const spent = others.some(d => d.delta < 0);
+    const quoteNet = signerQuoteNet(summary, wallet, quote);
+    // Swapped one other token for another, or quote for another token (or back), with the base only in transit.
+    if ((gained && (spent || quoteNet < 0)) || (spent && quoteNet > 0)) return { kind: "hop", wallet };
+  }
+  return null;
+}

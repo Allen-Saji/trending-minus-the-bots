@@ -15,6 +15,7 @@ const payment = z.object({
 });
 
 type FundingReader = Pick<SolanaRpc, "getTransaction" | "getSignaturesForAddress">;
+type ParsedTx = NonNullable<Awaited<ReturnType<SolanaRpc["getTransaction"]>>>;
 
 export type FundingResult =
   | { status: "direct"; receipt: Funding }
@@ -30,6 +31,12 @@ export async function inspectFunding(rpc: FundingReader, wallet: string): Promis
   const tx = await rpc.getTransaction(first.signature);
   if (!tx?.meta || tx.meta.err !== null || tx.blockTime === null ||
       tx.transaction.signatures[0] !== first.signature || tx.slot !== first.slot) return { status: "missing" };
+  return receiptFrom(tx, wallet);
+}
+
+/** The wallet's first transaction must be a single direct SOL payment into an empty account, signed by the sender. */
+function receiptFrom(tx: ParsedTx, wallet: string): FundingResult {
+  if (!tx.meta || tx.meta.err !== null || tx.blockTime === null) return { status: "missing" };
   const keys = tx.transaction.message.accountKeys;
   const index = keys.findIndex(k => k.pubkey === wallet);
   if (tx.meta.preBalances[index] !== 0 || !(tx.meta.postBalances[index] > 0)) return { status: "ambiguous" };
@@ -42,5 +49,14 @@ export async function inspectFunding(rpc: FundingReader, wallet: string): Promis
   if (receipts.length !== 1) return { status: "ambiguous" };
   const { source, lamports } = receipts[0];
   if (source === wallet || !keys.some(k => k.pubkey === source && k.signer)) return { status: "ambiguous" };
-  return { status: "direct", receipt: { funder: source, signature: first.signature, timestamp: tx.blockTime * 1000, lamports } };
+  const signature = tx.transaction.signatures[0];
+  return { status: "direct", receipt: { funder: source, signature, timestamp: tx.blockTime * 1000, lamports } };
+}
+
+/** Helius full history, oldest first: no page cap. 10 credits per wallet. */
+export async function inspectFirstFunding(
+  rpc: Pick<SolanaRpc, "getFirstTransactions">, wallet: string,
+): Promise<FundingResult> {
+  const [first] = await rpc.getFirstTransactions(wallet, 1);
+  return first ? receiptFrom(first, wallet) : { status: "missing" };
 }
