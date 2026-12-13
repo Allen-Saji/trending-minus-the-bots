@@ -51,6 +51,15 @@ export class SolanaRpc {
     return result === null ? null : parsedTransaction.parse(result);
   }
 
+  /** Fetch block order only, without the full transaction bodies. */
+  async getBlockSignatures(slot: number): Promise<string[] | null> {
+    const result = await this.call("getBlock", [
+      slot,
+      { commitment: "confirmed", transactionDetails: "signatures", rewards: false, maxSupportedTransactionVersion: 1 },
+    ]);
+    return result === null ? null : z.object({ signatures: z.array(z.string()) }).parse(result).signatures;
+  }
+
   /** Newest first. Pass `before` to page backwards. */
   async getSignaturesForAddress(
     address: string,

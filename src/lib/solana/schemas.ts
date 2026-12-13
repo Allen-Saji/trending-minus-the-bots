@@ -13,7 +13,11 @@ const tokenBalance = z.object({
   uiTokenAmount: z.object({ amount: z.string(), decimals: z.number() }),
 });
 
-const instruction = z.object({ programId: z.string() });
+const instruction = z.object({
+  programId: z.string(),
+  program: z.string().optional(),
+  parsed: z.unknown().optional(),
+});
 
 /** The subset of a `jsonParsed` getTransaction result this app reads. */
 export const parsedTransaction = z.object({
