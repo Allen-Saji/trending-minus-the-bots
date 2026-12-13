@@ -87,3 +87,71 @@ export function fundingClusters(trades: readonly WalletTrade[], funding: Readonl
     return { funder, wallets, padding: [...padding], wash: cofunded ? washEvidence(members) : null };
   });
 }
+
+const CHURN_MIN_TRADES = 20;
+/** Sustained rate over the window. The observed churn bots trade 12 to 60 times a minute; active people rarely reach 1. */
+const CHURN_MIN_TRADES_PER_MINUTE = 2;
+const CHURN_MIN_SIDE_SHARE = 0.25;
+const CHURN_MAX_NET_TO_GROSS = 0.15;
+/** Trades within this time after another wallet's trade count as following it. */
+const FOLLOW_MS = 1_000;
+/** Above this share of opposite-side follows, the wallet is reacting to flow (backrunning), not churning. */
+const REACTIVE_OPPOSITE_SHARE = 0.8;
+const PADDING_MIN_TRADES = 20;
+const PADDING_TINY_SHARE = 0.8;
+
+/**
+ * One wallet buying and selling the same pool many times in the window and
+ * ending with almost no net position. Matches the published definition of
+ * wash trading (buying and selling without a change in market position).
+ * `trades` is the wallet's complete activity in the window; `pool` is every
+ * attributed trade in the window, used to test whether it reacts to others.
+ * `windowMs` is the observation window's length; the trade minimum scales with it.
+ */
+export function churnEvidence(trades: readonly WalletTrade[], pool: readonly WalletTrade[], windowMs = 15 * 60_000) {
+  const minimum = Math.max(CHURN_MIN_TRADES, Math.ceil((windowMs / 60_000) * CHURN_MIN_TRADES_PER_MINUTE));
+  if (trades.length < minimum) return null;
+  const [f] = computeWalletFeatures(trades);
+  const minSide = Math.min(f.buyCount, f.sellCount);
+  if (minSide < trades.length * CHURN_MIN_SIDE_SHARE || f.netToGrossBase > CHURN_MAX_NET_TO_GROSS) return null;
+
+  const wallet = trades[0].wallet;
+  const sorted = [...pool].sort((a, b) => a.timestamp - b.timestamp);
+  let follows = 0;
+  let opposite = 0;
+  let lastOther: WalletTrade | undefined;
+  for (const t of sorted) {
+    if (t.wallet !== wallet) {
+      lastOther = t;
+      continue;
+    }
+    if (lastOther && t.timestamp - lastOther.timestamp <= FOLLOW_MS) {
+      follows++;
+      if (lastOther.side !== t.side) opposite++;
+    }
+  }
+  const oppositeFollowShare = follows ? opposite / follows : null;
+  if (oppositeFollowShare !== null && follows >= 10 && oppositeFollowShare >= REACTIVE_OPPOSITE_SHARE) return null;
+
+  const last = [...trades].sort((a, b) => a.timestamp - b.timestamp).at(-1)!;
+  const lastPrice = last.baseDelta ? last.volumeUsd / Math.abs(last.baseDelta) : 0;
+  return {
+    rule: "churn" as const,
+    matched: trades.map(t => t.txHash),
+    trades: trades.length, buys: f.buyCount, sells: f.sellCount,
+    netToGrossBase: f.netToGrossBase,
+    /** Sells minus buys plus remaining inventory at the last trade price. Includes fees implicitly. */
+    estimatedPnlUsd: f.sellUsd - f.buyUsd + f.baseNet * lastPrice,
+    volumeUsd: f.grossUsd,
+    oppositeFollowShare,
+  };
+}
+
+/** Many sub-dollar trades by one wallet: inflates transaction counts far more than volume. */
+export function paddingEvidence(trades: readonly WalletTrade[]) {
+  // Checked before churn: a wallet that mostly trades dust inflates counts, whatever its position.
+  if (trades.length < PADDING_MIN_TRADES) return null;
+  const tiny = trades.filter(t => t.volumeUsd < 1);
+  if (tiny.length < trades.length * PADDING_TINY_SHARE) return null;
+  return { rule: "tiny-trade-spam" as const, matched: tiny.map(t => t.txHash), trades: trades.length, tinyTrades: tiny.length };
+}
