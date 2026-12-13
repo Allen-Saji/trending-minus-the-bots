@@ -16,8 +16,12 @@ const transfer = z.object({
 });
 
 export interface TokenTransfer {
+  /** Owners of the source and destination token accounts. */
   from: string;
   to: string;
+  /** The token accounts themselves. Distinguishes pools that share one authority. */
+  fromAccount: string;
+  toAccount: string;
   mint: string;
   raw: bigint;
 }
@@ -40,7 +44,9 @@ export function tokenTransfers(tx: ParsedTransaction): TokenTransfer[] {
     const from = accounts.get(source);
     const to = accounts.get(destination);
     if (!from || !to || from.owner === to.owner || from.mint !== to.mint || !raw || !/^\d+$/.test(raw)) continue;
-    if (BigInt(raw) > 0n) transfers.push({ from: from.owner, to: to.owner, mint: from.mint, raw: BigInt(raw) });
+    if (BigInt(raw) > 0n) {
+      transfers.push({ from: from.owner, to: to.owner, fromAccount: source, toAccount: destination, mint: from.mint, raw: BigInt(raw) });
+    }
   }
   return transfers;
 }
