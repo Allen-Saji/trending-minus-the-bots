@@ -6,9 +6,15 @@ const body = Manrope({ variable: "--body", subsets: ["latin"] });
 const headline = Anton({ variable: "--headline", subsets: ["latin"], weight: "400" });
 const mono = Geist_Mono({ variable: "--mono-face", subsets: ["latin"] });
 
+const title = "Trending, minus the bots | Solana DEX analytics";
+const description = "Paste any Solana pool to see who is trading it, how, and how much of its volume looks real.";
+
 export const metadata: Metadata = {
-  title: "Trending, minus the bots | Solana DEX analytics",
-  description: "Paste any Solana pool to see who is trading it, how, and how much of its volume looks real.",
+  metadataBase: new URL("https://trending-minus-the-bots.vercel.app"),
+  title,
+  description,
+  openGraph: { type: "website", siteName: "Trending, minus the bots", title, description },
+  twitter: { card: "summary_large_image" },
 };
 
 // Apply the saved palette before first paint, including when storage is blocked.
