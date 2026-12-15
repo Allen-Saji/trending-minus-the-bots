@@ -8,7 +8,7 @@ const mono = Geist_Mono({ variable: "--mono-face", subsets: ["latin"] });
 
 export const metadata: Metadata = {
   title: "Trending, minus the bots | Solana DEX analytics",
-  description: "Explore how wallet activity and swap routes can help separate organic demand from bot volume in trending Solana pools.",
+  description: "Paste any Solana pool to see who is trading it, how, and how much of its volume looks real.",
 };
 
 // Apply the saved palette before first paint, including when storage is blocked.

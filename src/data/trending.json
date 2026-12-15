@@ -1,0 +1,289 @@
+{
+ "window": {
+  "from": 1797347437,
+  "to": 1797351037
+ },
+ "generatedAt": "2026-12-15T16:27:29.850Z",
+ "pools": [
+  {
+   "address": "HdngvFTYVLFETcmv5ND3G3upH4yNR5r6NLyFUJtYD5mo",
+   "name": "TWO / SOL",
+   "officialRank": 1,
+   "organicRank": 1,
+   "totalUsd": 125382.9,
+   "usd": {
+    "real": 106551.47,
+    "manufactured": 0,
+    "mechanical": 17257.26,
+    "sandwich": 0,
+    "unresolved": 1574.18
+   }
+  },
+  {
+   "address": "2TAgfogn8JRwwTnsGKUa6WUT5Xdv1iMEzfEDMor68X9C",
+   "name": "ZEC / SOL",
+   "officialRank": 20,
+   "organicRank": 2,
+   "totalUsd": 217633.25,
+   "usd": {
+    "real": 78290.59,
+    "manufactured": 0,
+    "mechanical": 139094.28,
+    "sandwich": 0,
+    "unresolved": 248.37
+   }
+  },
+  {
+   "address": "4KqQxXeWxQvjEcxRZ9ma56pnjYmEaWsviXzh6Jv3DuVV",
+   "name": "LAST / SOL",
+   "officialRank": 17,
+   "organicRank": 3,
+   "totalUsd": 73390.52,
+   "usd": {
+    "real": 71470.27,
+    "manufactured": 0,
+    "mechanical": 1699.62,
+    "sandwich": 0,
+    "unresolved": 220.63
+   }
+  },
+  {
+   "address": "7HwiP9EB6URn4t7LXu9KFbKB6KwmM9GxTGaruBJtd5sg",
+   "name": "Pikku / SOL",
+   "officialRank": 8,
+   "organicRank": 4,
+   "totalUsd": 65647.01,
+   "usd": {
+    "real": 64755.12,
+    "manufactured": 0,
+    "mechanical": 872.38,
+    "sandwich": 0,
+    "unresolved": 19.51
+   }
+  },
+  {
+   "address": "2hAZAsB63kGThF2BvhoMxoSUGWk8mvkdWudVXGNLLKQ4",
+   "name": "BROK / WBTC",
+   "officialRank": 5,
+   "organicRank": 5,
+   "totalUsd": 53577.29,
+   "usd": {
+    "real": 50452.53,
+    "manufactured": 0,
+    "mechanical": 3098.72,
+    "sandwich": 0,
+    "unresolved": 26.04
+   }
+  },
+  {
+   "address": "B4PHSkL6CeZbxVqm1aUPQuVpc5ERFcaZj7u9dhtphmVX",
+   "name": "ACT / SOL",
+   "officialRank": 11,
+   "organicRank": 6,
+   "totalUsd": 68082.46,
+   "usd": {
+    "real": 42783.23,
+    "manufactured": 0,
+    "mechanical": 25297.41,
+    "sandwich": 0,
+    "unresolved": 1.83
+   }
+  },
+  {
+   "address": "8Q4s2VBJRrQYkDhVyCQKpW6xu8kydoY7Hcn6bnWKjoT4",
+   "name": "LUCI / SOL",
+   "officialRank": 19,
+   "organicRank": 7,
+   "totalUsd": 33143.13,
+   "usd": {
+    "real": 33050.29,
+    "manufactured": 0,
+    "mechanical": 52.5,
+    "sandwich": 0,
+    "unresolved": 40.34
+   }
+  },
+  {
+   "address": "H9kmtgWJ8h9dJ4SXwfvhYbHMWc9SZmUNRvuRgLuKAPhS",
+   "name": "HAMX / SOL",
+   "officialRank": 3,
+   "organicRank": 8,
+   "totalUsd": 33557.19,
+   "usd": {
+    "real": 32295.63,
+    "manufactured": 0,
+    "mechanical": 1190.93,
+    "sandwich": 0,
+    "unresolved": 70.63
+   }
+  },
+  {
+   "address": "Fe7bpDYCs74GqiCUF14HwgUMToPKV1d9mDYVX5BTohFr",
+   "name": "CLAUDIA / SOL",
+   "officialRank": 14,
+   "organicRank": 9,
+   "totalUsd": 20333.9,
+   "usd": {
+    "real": 17103.23,
+    "manufactured": 0,
+    "mechanical": 3182.36,
+    "sandwich": 0,
+    "unresolved": 48.31
+   }
+  },
+  {
+   "address": "FVGTd1d9B14Pru6siQvPaHtAp1qmDKjthZgK6aBoU5r9",
+   "name": "SKYNET / ANTHRP",
+   "officialRank": 2,
+   "organicRank": 10,
+   "totalUsd": 15406.64,
+   "usd": {
+    "real": 15241.62,
+    "manufactured": 0,
+    "mechanical": 0,
+    "sandwich": 0,
+    "unresolved": 165.02
+   }
+  },
+  {
+   "address": "DRAf8QxQY86h7yeHdo9GytXAF6GoTTT8oZjknwXV6dCS",
+   "name": "PENGUIN / SOL",
+   "officialRank": 9,
+   "organicRank": 11,
+   "totalUsd": 15674.74,
+   "usd": {
+    "real": 15003.04,
+    "manufactured": 0,
+    "mechanical": 566.26,
+    "sandwich": 0,
+    "unresolved": 105.44
+   }
+  },
+  {
+   "address": "AYzvYWV6Q2pHWs18JRAesCZUzxRp6JVg8WavWbVmk1Gs",
+   "name": "SANTAHAT / SOL",
+   "officialRank": 15,
+   "organicRank": 12,
+   "totalUsd": 12898.84,
+   "usd": {
+    "real": 12416.57,
+    "manufactured": 0,
+    "mechanical": 480.28,
+    "sandwich": 0,
+    "unresolved": 1.99
+   }
+  },
+  {
+   "address": "F7X3U5Ado4NUaU6shMQLbx8VsRX8zPaJw4ADrVZMN11",
+   "name": "ORDYNALS / SOL",
+   "officialRank": 18,
+   "organicRank": 13,
+   "totalUsd": 12398.94,
+   "usd": {
+    "real": 12370.74,
+    "manufactured": 0,
+    "mechanical": 26.8,
+    "sandwich": 0,
+    "unresolved": 1.4
+   }
+  },
+  {
+   "address": "6tgpinsu1Mj5tr6c3HE8BXCGa1jfTtX86jGWYouKwrtV",
+   "name": "GTR / USDC",
+   "officialRank": 12,
+   "organicRank": 14,
+   "totalUsd": 13254.23,
+   "usd": {
+    "real": 12163.49,
+    "manufactured": 0,
+    "mechanical": 1001.13,
+    "sandwich": 0,
+    "unresolved": 89.62
+   }
+  },
+  {
+   "address": "A6KHMiFzn9AM7VKBtVP4fZNY9bCo2jP63R9dphaW1vrq",
+   "name": "Punch / SOL",
+   "officialRank": 4,
+   "organicRank": 15,
+   "totalUsd": 13037.08,
+   "usd": {
+    "real": 12128.92,
+    "manufactured": 0,
+    "mechanical": 908.17,
+    "sandwich": 0,
+    "unresolved": 0
+   }
+  },
+  {
+   "address": "52Kh39tk2Y6vSEg4L74vM67gBuh1ox2jp4MnPhrzcvPW",
+   "name": "ORDILINK / WBTC",
+   "officialRank": 6,
+   "organicRank": 16,
+   "totalUsd": 8574.7,
+   "usd": {
+    "real": 8524.66,
+    "manufactured": 0,
+    "mechanical": 49.96,
+    "sandwich": 0,
+    "unresolved": 0.08
+   }
+  },
+  {
+   "address": "3AVWFgZ2urZH62b7Lh7nSGjgymrmdb8N9LELvJ6vDmoN",
+   "name": "ETCHY / SOL",
+   "officialRank": 13,
+   "organicRank": 17,
+   "totalUsd": 8369.81,
+   "usd": {
+    "real": 8020.11,
+    "manufactured": 0,
+    "mechanical": 173.61,
+    "sandwich": 0,
+    "unresolved": 176.08
+   }
+  },
+  {
+   "address": "BUMh6YebpBvAh4by4oTGJUvzQ9CvH6dqPgrZvXFDMwC1",
+   "name": "AgenC / SOL",
+   "officialRank": 7,
+   "organicRank": 18,
+   "totalUsd": 19567.42,
+   "usd": {
+    "real": 7123.86,
+    "manufactured": 0,
+    "mechanical": 12193.57,
+    "sandwich": 0,
+    "unresolved": 249.98
+   }
+  },
+  {
+   "address": "4DNqigiczGitsusk9pkBZfQnWfV2STZbWLVYHzxpMGPv",
+   "name": "NOVA / SOL",
+   "officialRank": 16,
+   "organicRank": 19,
+   "totalUsd": 4456.94,
+   "usd": {
+    "real": 3923.39,
+    "manufactured": 0,
+    "mechanical": 499.57,
+    "sandwich": 0,
+    "unresolved": 33.98
+   }
+  },
+  {
+   "address": "5fpCgbkRsH8n6kn8TpzqKZ9vqMrD7Axkcoz9MTkUwW5U",
+   "name": "santa / SOL",
+   "officialRank": 10,
+   "organicRank": 20,
+   "totalUsd": 2316.57,
+   "usd": {
+    "real": 2316.57,
+    "manufactured": 0,
+    "mechanical": 0,
+    "sandwich": 0,
+    "unresolved": 0
+   }
+  }
+ ]
+}

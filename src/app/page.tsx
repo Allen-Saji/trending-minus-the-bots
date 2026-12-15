@@ -1,35 +1,37 @@
 import Image from "next/image";
-import { Arrow, Navigation, SignalDemo, ThemeSwitch } from "./controls";
-import { Brand } from "./brand";
+import Link from "next/link";
+import { SiteFooter, SiteHeader } from "./chrome";
+import { SignalDemo } from "./controls";
 import lightHelmet from "./helmet-light.png";
 import darkHelmet from "./helmet-dark.png";
+import { PoolSearch } from "./pool-search";
+import { Trending } from "./trending";
+
+/** Pools that showed clearly different trading patterns when the rules were tested. */
+const examples = [
+  ["JOB / SOL", "HAUVBmNthCFmG9SRXMvZ1GAXNpU955hkPdSAsC2cx4C8"],
+  ["BEAT / SOL", "12y22NrWKkEM7evms59xr8VFcBoLu1aqspmtv77DQXv2"],
+  ["ACT / SOL", "B4PHSkL6CeZbxVqm1aUPQuVpc5ERFcaZj7u9dhtphmVX"],
+];
 
 const steps = [
-  ["Start with trending pools", "CoinGecko lists the Solana pools getting attention. We look at the individual swaps behind each pool's volume."],
-  ["Trace the wallets", "The wallet paying the network fee can be different from the trader. We check whose token balance actually changed on Solana."],
-  ["Re-rank by demand", "The proposed ranking sets aside arbitrage and likely manipulation. Pools with more estimated organic volume move up the list."],
+  ["Find the pool", "Paste a pool, a token or a link. CoinGecko gives us the pool's details and every trade in the last hour. Quiet pools get a longer window, very busy ones a shorter one."],
+  ["Open each transaction", "We read the matching Solana transactions and check whose token balance changed. That shows who traded, even when another wallet paid the fee."],
+  ["Sort every trade", "Arbitrage, pass-through swaps, circular trading, coordinated wallets, padding and possible sandwiches each have their own rule. What is left counts as likely real."],
 ];
 
 const questions = [
-  ["Can I see live rankings yet?", "The rankings are still in development. Try the interactive demo to see how different swap patterns would affect the ranking."],
-  ["What does organic mean here?", "Organic volume is the value of trades left after filtering out recognizable bot activity and likely manipulation. Some automation can slip through, and a real trader can trigger a flag."],
-  ["Are all bots manipulating the market?", "No. Arbitrage bots can help bring prices into line across exchanges. We separate those swaps because they can generate a lot of volume without anyone building a position in the token."],
-  ["Do I need to connect a wallet?", "No. The analysis uses public pool data and Solana transactions. You can explore the demo without signing anything."],
+  ["What can I paste?", "A Solana pool address, a token address, or a link from DexScreener, GeckoTerminal, Birdeye or an explorer. If you paste a token, you get the report for its busiest pool."],
+  ["What does likely real mean?", "A wallet bought or sold the token and no bot rule matched. Some automation can slip through, and a real trader can trigger a flag. Every label links to the transaction so you can check it."],
+  ["Are all bots manipulating the market?", "No. Arbitrage bots help keep prices in line between pools. We separate those swaps because they add volume without anyone wanting to hold the token."],
+  ["Are you accusing anyone of wash trading?", "No. A report describes patterns in public transactions. It cannot show who controls a wallet or what they intended."],
+  ["Do I need to connect a wallet?", "No. Everything comes from public pool data and Solana transactions."],
 ];
 
 export default function Home() {
   return (
     <div id="overview">
-      <header>
-        <div className="wrap topbar">
-          <Brand/>
-          <Navigation/>
-          <div className="tools">
-            <ThemeSwitch/>
-            <a className="button primary" href="#signals">Try demo <Arrow direction="diagonal"/></a>
-          </div>
-        </div>
-      </header>
+      <SiteHeader/>
       <main>
         <section className="wrap hero">
           <div className="copy">
@@ -40,10 +42,11 @@ export default function Home() {
               Solana DEX analytics
             </div>
             <h1>Trending,<br/>minus the <span>bots.</span></h1>
-            <p>See how Solana pools would rank after filtering out arbitrage and suspected wash trades.</p>
-            <div className="actions">
-              <a className="button primary" href="#signals">Try the demo <Arrow/></a>
-              <a className="button secondary" href="#method">How it works <Arrow direction="down"/></a>
+            <p>Paste any Solana pool. See who is trading it, how, and how much of the volume looks real.</p>
+            <PoolSearch/>
+            <div className="examples">
+              Try one:
+              {examples.map(([name, address]) => <Link key={address} href={`/pool/${address}`} prefetch={false}>{name}</Link>)}
             </div>
           </div>
           <div className="art" aria-hidden="true">
@@ -61,9 +64,9 @@ export default function Home() {
             <a href="https://www.helius.dev/"><Image src="/helius.svg" alt="" width={32} height={32}/>Helius</a>
           </div>
         </aside>
+        <Trending/>
         <section className="wrap block-section" id="method">
-          <div className="tag">How it works</div>
-          <h2>What&apos;s driving the volume<span>?</span></h2>
+          <h2>How a report is made<span>.</span></h2>
           <div className="steps">
             {steps.map(([name, body], i) => (
               <article key={name}>
@@ -75,7 +78,7 @@ export default function Home() {
         </section>
         <SignalDemo/>
         <section className="wrap block-section" id="faq">
-          <div><div className="tag">FAQ</div><h2>Questions<span>?</span></h2></div>
+          <div><h2>Questions<span>?</span></h2></div>
           <div>
             {questions.map(([q, a]) => (
               <details key={q}><summary>{q}</summary><p>{a}</p></details>
@@ -83,13 +86,7 @@ export default function Home() {
           </div>
         </section>
       </main>
-      <footer>
-        <div className="wrap">
-          <Brand/>
-          <a href="https://www.coingecko.com/en/api">Data provided by CoinGecko</a>
-          <a href="#overview">Back to top <Arrow direction="up"/></a>
-        </div>
-      </footer>
+      <SiteFooter/>
     </div>
   );
 }

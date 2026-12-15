@@ -8,18 +8,20 @@ import { fetchPoolWindow, recentWindow, type ObservationWindow } from "@/analysi
 import { CoinGeckoClient } from "@/lib/coingecko/client";
 import type { PoolTrade, TrendingPool } from "@/lib/coingecko/types";
 import { readServerEnv } from "@/lib/env";
+import { GROUP_OF, GROUPS } from "@/report/format";
 import { SolanaRpc, type IndexedTransaction } from "@/lib/solana/rpc";
 
 /**
  * Snapshot of the current Solana trending pools over one common window.
  * Raw inputs are cached under .cache/windows/<window end>/ so the analysis can be
- * re-run offline with --replay, at no API cost.
+ * re-run offline with --replay. --publish also updates the landing page's list.
  */
 const { values } = parseArgs({
   options: {
     pools: { type: "string", default: "20" },
     minutes: { type: "string", default: "15" },
     replay: { type: "string" },
+    publish: { type: "boolean", default: false },
     "funding-checks": { type: "string", default: "20" },
   },
 });
@@ -71,7 +73,7 @@ async function main() {
   }
 
   const fundingCache = loadFunding();
-  const pools = [];
+  const pools: (Awaited<ReturnType<typeof analyzePool>> & Record<"address" | "name", string> & { rank: number; truncated: boolean })[] = [];
   for (const w of windows) {
     const prefetched = new Map(w.transactions.map(tx => [tx.transaction.signatures[0], tx]));
     // Trades the window query missed are fetched one by one. Keep them, so a replay costs nothing.
@@ -87,17 +89,18 @@ async function main() {
     };
     const report = await analyzePool(w.trades, w.pool.baseTokenAddress, reader, {
       pool: w.pool.address, prefetched, fundingCache, maxFundingChecks: Number(values["funding-checks"]),
+      windowEnd: w.window.to,
       windowMs: (w.window.to - w.window.from) * 1000,
     });
     if (added) writeFileSync(join(dir, `${String(w.pool.rank).padStart(2, "0")}-${w.pool.address}.json`), JSON.stringify(w));
     writeFileSync(FUNDING_CACHE, JSON.stringify(Object.fromEntries(fundingCache)));
-    pools.push({
+    const details = {
       rank: w.pool.rank, address: w.pool.address, name: w.pool.name, dex: w.pool.dex,
       baseToken: w.pool.baseTokenAddress, quoteToken: w.pool.quoteTokenAddress,
       reserveUsd: w.pool.reserveUsd, volume24hUsd: w.pool.volumeUsd.h24,
-      tradesTruncated: w.tradesTruncated, transactionsTruncated: w.transactionsTruncated,
-      ...report,
-    });
+      truncated: w.tradesTruncated || w.transactionsTruncated,
+    };
+    pools.push({ ...details, ...report });
   }
 
   const window = windows[0]?.window;
@@ -106,15 +109,29 @@ async function main() {
   const out = join("data/snapshots", `${window ? new Date(window.to * 1000).toISOString().replace(/[:.]/g, "-") : "empty"}.json`);
   writeFileSync(out, JSON.stringify({ window, generatedAt: new Date().toISOString(), rpcUsage: rpc.usage(), ranking, pools }, null, 1));
 
+  if (values.publish && window) {
+    // The small summary the landing page shows. The full snapshot stays out of git.
+    const summary = {
+      window, generatedAt: new Date().toISOString(),
+      pools: ranking.filter(r => r.totalUsd > 0).map(r => {
+        const usd = { real: 0, manufactured: 0, mechanical: 0, sandwich: 0, unresolved: 0 };
+        for (const row of pools.find(p => p.address === r.address)!.rows) usd[GROUP_OF[row.bucket]] += row.volumeUsd;
+        for (const group of GROUPS) usd[group] = Math.round(usd[group] * 100) / 100;
+        return { address: r.address, name: r.name, officialRank: r.officialRank, organicRank: r.organicRank, totalUsd: Math.round(r.totalUsd * 100) / 100, usd };
+      }),
+    };
+    writeFileSync("src/data/trending.json", `${JSON.stringify(summary, null, 1)}\n`);
+  }
+
   const pct = (n: number, d: number) => (d ? `${Math.round((n / d) * 100)}%` : "-");
   for (const p of pools) {
     const total = Object.values(p.volumeUsd).reduce((a, b) => a + b, 0);
     const v = p.volumeUsd;
     console.log([
       `#${p.rank}`.padEnd(4), p.name.slice(0, 22).padEnd(23), `${p.rows.length} trades`.padEnd(12), `$${Math.round(total)}`.padEnd(9),
-      `arb ${pct(v.arbitrage, total)}`, `route ${pct(v.routing, total)}`, `wash ${pct(v.suspectedWash, total)}`,
+      `arb ${pct(v.arbitrage, total)}`, `route ${pct(v.routing, total)}`, `mm ${pct(v.marketMaking, total)}`, `wash ${pct(v.suspectedWash, total)}`, `fleet ${pct(v.coordinatedFleet, total)}`,
       `pad ${pct(v.makerPadding, total)}`, `sand ${pct(v.possibleSandwich, total)}`, `unflag ${pct(v.unflagged, total)}`,
-      `unres ${pct(v.unresolved, total)}`, p.tradesTruncated || p.transactionsTruncated ? "TRUNCATED" : "",
+      `unres ${pct(v.unresolved, total)}`, p.truncated ? "TRUNCATED" : "",
     ].join(" "));
   }
   console.log("\nofficial -> organic");
