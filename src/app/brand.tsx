@@ -1,6 +1,8 @@
+import Link from "next/link";
+
 export function Brand() {
   return (
-    <a className="brand" href="#overview" aria-label="Trending, minus the bots home">
+    <Link className="brand" href="/" aria-label="Trending, minus the bots home">
       <svg viewBox="110 165 1378 203" fill="currentColor" fillRule="evenodd" aria-hidden="true">
         <path d="M132 169h126l-16 35h-38l-40 120h-47l40-120h-42z"/>
         <path d="M192 324l30-90q8-26 31-26h61l-17 31h-26q-8 0-11 9l-25 76z"/>
@@ -16,6 +18,6 @@ export function Brand() {
         <path d="M1449 208l-14 29h-39q-6 0-8 5l-1 4q-1 4 4 7l23 13q17 9 11 28-10 32-39 32h-54l14-30h39q6 0 8-6 2-5-4-8l-24-14q-16-9-9-29 10-31 40-31z"/>
         <path fill="var(--orange)" d="M920 239h94l-13 41h-94zm74 65 21-16-9 1q103-32 328-41l-19-1 137-4-9 2 40 1-53 5 28 1-44 4 28 1q-299 10-434 42l6-4z"/>
       </svg>
-    </a>
+    </Link>
   );
 }

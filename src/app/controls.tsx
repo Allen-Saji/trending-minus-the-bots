@@ -1,11 +1,13 @@
 "use client";
 
+import Link from "next/link";
 import { useState, useSyncExternalStore } from "react";
 
 const links = [
-  ["How it works", "#method"],
-  ["Signals", "#signals"],
-  ["FAQ", "#faq"],
+  ["Trending", "/#trending"],
+  ["How it works", "/#method"],
+  ["Trade types", "/#signals"],
+  ["FAQ", "/#faq"],
 ];
 
 export function Navigation() {
@@ -20,7 +22,7 @@ export function Navigation() {
       </button>
       <div id="links" data-open={open}>
         {links.map(([label, href]) => (
-          <a key={href} href={href} onClick={() => setOpen(false)}>{label}</a>
+          <Link key={href} href={href} onClick={() => setOpen(false)}>{label}</Link>
         ))}
       </div>
     </nav>
@@ -54,6 +56,14 @@ const patterns = [
     path: "M3 13h24l-6-6m6 6-6 6M37 27H13l6 6m-6-6 6-6",
   },
   {
+    name: "Coordinated wallets",
+    hint: "One group, many names",
+    route: ["100 wallets", "Same transaction shape", "Buy and sell one token", "Touch nothing else"],
+    reason: "Each wallet looks like a separate trader. Together they send transactions built the same way, trade both directions and ignore every other token. That is how one operator with many wallets looks.",
+    result: "Flag as coordinated wallets",
+    path: "M8 8h8v8H8zm16 0h8v8h-8zM8 24h8v8H8zm16 0h8v8h-8zM16 12h8M16 28h8M12 16v8m16-8v8",
+  },
+  {
     name: "Maker padding",
     hint: "Inflated trader counts",
     route: ["Shared funder", "Fresh wallets", "Tiny buys", "No follow-up"],
@@ -62,11 +72,11 @@ const patterns = [
     path: "M15 3h10v10H15zM3 27h10v10H3zm24 0h10v10H27zM20 13v7M8 27v-7h24v7",
   },
   {
-    name: "Organic volume",
-    hint: "Estimated demand",
+    name: "Likely real",
+    hint: "No pattern matched",
     route: ["Start with SOL", "Swap via a router", "Receive tokens", "Keep the position"],
-    reason: "This wallet buys a token and keeps it. Even though the swap crosses several pools, it ends in a different asset. With no other strong flags, the trade stays in the organic estimate.",
-    result: "Keep in estimated organic volume",
+    reason: "This wallet buys a token and keeps it. Even though the swap crosses several pools, it ends in a different asset. With no other strong flags, the trade counts as likely real.",
+    result: "Count as likely real",
     path: "M3 22h9l6-16 6 28 5-12h8",
   },
 ];
@@ -76,9 +86,8 @@ export function SignalDemo() {
   const pattern = patterns[selected];
   return (
     <section id="signals" className="wrap block-section">
-      <div className="tag">Interactive demo</div>
       <h2>Follow the trade<span>.</span></h2>
-      <p>Pick a pattern to see how the filter treats it. Each example is illustrative.</p>
+      <p>Pick a pattern to see how a report would label it. Each example is illustrative.</p>
       <div className="demo">
         <div className="choices" role="group" aria-label="Trading patterns">
           {patterns.map(({name, hint, path}, index) => (
