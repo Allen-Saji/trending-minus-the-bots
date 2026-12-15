@@ -136,6 +136,23 @@ export class SolanaRpc {
     return historyPage.parse(result).data.map((raw) => indexedTransaction.parse(raw));
   }
 
+  /** The newest successful transactions of an address before a point in time (unix seconds). 10 credits. */
+  async getRecentTransactions(address: string, options: { before?: number; limit?: number } = {}): Promise<IndexedTransaction[]> {
+    const result = await this.call("getTransactionsForAddress", [
+      address,
+      {
+        transactionDetails: "full",
+        encoding: "jsonParsed",
+        maxSupportedTransactionVersion: 1,
+        commitment: "finalized",
+        sortOrder: "desc",
+        limit: options.limit ?? 50,
+        filters: { status: "succeeded", ...(options.before ? { blockTime: { lt: options.before } } : {}) },
+      },
+    ], () => HISTORY_PAGE_CREDITS);
+    return historyPage.parse(result).data.map((raw) => indexedTransaction.parse(raw));
+  }
+
   usage(): RpcUsage {
     return { calls: { ...this.meter.calls }, credits: this.meter.credits };
   }

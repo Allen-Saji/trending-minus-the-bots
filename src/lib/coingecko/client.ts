@@ -1,6 +1,6 @@
 import "server-only";
 import type { z } from "zod";
-import { fetchJson } from "../http/fetch-json";
+import { fetchJson, HttpError } from "../http/fetch-json";
 import { RateLimiter } from "../http/rate-limiter";
 import { toCandles, toPools, toTopTraders, toTrade } from "./mappers";
 import { ohlcvResponse, poolListResponse, topTradersResponse, tradeListResponse } from "./schemas";
@@ -79,6 +79,20 @@ export class CoinGeckoClient {
       result.push(...toPools(response));
     }
     return result;
+  }
+
+  /** The pools that trade a token, busiest first. Empty when CoinGecko does not know the token. */
+  async tokenPools(tokenAddress: string): Promise<Pool[]> {
+    try {
+      const response = await this.get(`/networks/${NETWORK}/tokens/${tokenAddress}/pools`, poolListResponse, {
+        include: "base_token,quote_token,dex",
+        sort: "h24_volume_usd_desc",
+      });
+      return toPools(response);
+    } catch (error) {
+      if (error instanceof HttpError && error.status === 404) return [];
+      throw error;
+    }
   }
 
   /** Most recent trades for a pool (up to 300, last 24h). Available without a key. */
