@@ -2,9 +2,25 @@
 
 Paste a Solana pool and see who is trading it, how, and how much of the volume looks real.
 
+**Live app: [trending-minus-the-bots.vercel.app](https://trending-minus-the-bots.vercel.app)**
+
+![The live analysis of JOB / SOL: each dot is a trade, and each rule takes its share of the volume](docs/analysis.gif)
+
+## Why
+
+Traders use volume to decide whether a token is alive. Bots make volume too, and a chart shows one total without saying who made it. Checking by hand means opening hundreds of transactions. This app is for a trader about to buy a token from a trending list, and for writers and researchers who quote DEX volume.
+
+In one recorded hour on 15 December 2026, CoinGecko's 20 trending Solana pools traded $817K, and 25% of it came from arbitrage, market making and routing bots. In JOB / SOL, 95 wallets sending identically built transactions made 82% of an hour's volume.
+
+## What it does
+
 The app takes every trade CoinGecko reports for the pool in the last hour, opens the matching Solana transactions, and puts each trade in one category: likely real, wash trading, coordinated wallets, padding, arbitrage, market making, routing or possible sandwich. Every label links to its transaction. The landing page applies the same rules to CoinGecko's trending pools and re-ranks them by likely real volume.
 
 Labels describe patterns in public data. They cannot show who runs a wallet or what they intended.
+
+| Paste a pool | Read the report |
+|---|---|
+| ![Landing page with a search box for a pool, token or link](docs/home.jpg) | ![Report for JOB / SOL: 18% of the volume looks real](docs/report.jpg) |
 
 ## Setup
 
@@ -36,6 +52,8 @@ Keys are read only on the server. Modules that hold them import `server-only`, s
 3. **Read both sides.** CoinGecko supplies the trades with USD values. Helius supplies the decoded transactions and their position in each block.
 4. **Find the trader.** CoinGecko reports a signer, usually the fee payer. The app looks for the wallet whose token balance changed, including relayed trades, smart wallets and program-owned vaults.
 5. **Apply the rules** below, then add up USD by category.
+
+The server streams each step as it happens: the pool, its trades, the transactions read so far, and any wallets that need a closer look. The page plays those steps back, slowed down enough to follow. Visitors can skip it, and it is off for people who prefer reduced motion.
 
 The server keeps a report for five minutes. Visitors who ask for the same address while it is being built share one run.
 
