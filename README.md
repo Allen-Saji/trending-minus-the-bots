@@ -2,7 +2,7 @@
 
 Paste a Solana pool and see who is trading it, how, and how much of the volume looks real.
 
-**Live app: [trending-minus-the-bots.vercel.app](https://trending-minus-the-bots.vercel.app)**
+**Live app: [trending-minus-the-bots.vercel.app](https://trending-minus-the-bots.vercel.app)** | **[Watch the 100-second video](https://youtu.be/-uniXIa-6fE)**
 
 ![The live analysis of JOB / SOL: each dot is a trade, and each rule takes its share of the volume](docs/analysis.gif)
 
