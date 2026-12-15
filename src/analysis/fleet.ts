@@ -87,6 +87,26 @@ export function otherTokenShare(wallet: string, base: string, history: readonly 
 }
 
 /**
+ * Wallets that mostly trade other tokens. A bot that churns this pool but works across many tokens
+ * fits market making; the churn bots behind fake volume seen so far touched a single token.
+ */
+export async function multiTokenWallets(
+  rpc: Pick<SolanaRpc, "getRecentTransactions">, wallets: readonly string[], base: string, before?: number,
+): Promise<string[]> {
+  const shares = await Promise.all(wallets.map(wallet => readOtherTokenShare(rpc, wallet, base, before)));
+  return wallets.filter((_, i) => (shares[i] ?? 0) > 0.5);
+}
+
+/** Null when the history cannot be read or is too thin to judge. */
+async function readOtherTokenShare(rpc: Pick<SolanaRpc, "getRecentTransactions">, wallet: string, base: string, before?: number) {
+  try {
+    return otherTokenShare(wallet, base, await rpc.getRecentTransactions(wallet, { before, limit: HISTORY_LIMIT }));
+  } catch {
+    return null;
+  }
+}
+
+/**
  * Keep a candidate only when its wallets do nothing but trade this token.
  * That separates a purpose-built group from active traders who share a router.
  * Without readable histories the group stays unlabeled.
@@ -99,13 +119,7 @@ export async function confirmFleets(
     // Spread the sample over the group instead of taking its first wallets.
     const step = Math.max(1, candidate.wallets.length / HISTORY_SAMPLE);
     const sample = Array.from({ length: Math.min(HISTORY_SAMPLE, candidate.wallets.length) }, (_, i) => candidate.wallets[Math.floor(i * step)]);
-    const shares = await Promise.all(sample.map(async wallet => {
-      try {
-        return otherTokenShare(wallet, base, await rpc.getRecentTransactions(wallet, { before, limit: HISTORY_LIMIT }));
-      } catch {
-        return null;
-      }
-    }));
+    const shares = await Promise.all(sample.map(wallet => readOtherTokenShare(rpc, wallet, base, before)));
     const known = shares.filter(s => s !== null);
     const singleToken = known.filter(s => s <= MAX_OTHER_TOKEN_SHARE).length;
     if (known.length >= HISTORY_SAMPLE / 2 && singleToken >= known.length * MIN_SINGLE_TOKEN_SHARE) {

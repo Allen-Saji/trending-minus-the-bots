@@ -4,7 +4,7 @@ import type { ParsedTransaction } from "@/lib/solana/schemas";
 import { resolveTrader, summarizeTransaction } from "@/lib/solana/transaction";
 import { findCycle, findIndirect, findPassThrough, findRelayedHop, findVaultTrader, withNativeSol, WSOL, type Cycle, type PassThrough } from "./arbitrage";
 import { inspectFirstFunding, inspectFunding, type Funding, type FundingResult } from "./funding";
-import { confirmFleets, fleetCandidates, type Fleet, type FleetTrade } from "./fleet";
+import { confirmFleets, fleetCandidates, multiTokenWallets, type Fleet, type FleetTrade } from "./fleet";
 import { churnEvidence, fundingClusters, marketMakerEvidence, paddingEvidence, washEvidence } from "./patterns";
 import type { WalletTrade } from "./types";
 import { computeWalletFeatures } from "./wallet-features";
@@ -206,6 +206,12 @@ export async function analyzePool(trades: readonly PoolTrade[], base: string, so
   const clusters = fundingClusters(verified, funding);
   const padding = new Set(clusters.flatMap(c => c.padding));
   const spamSignatures = new Set([...spam.values()].flatMap(hit => hit.matched));
+  const history = rpc.getRecentTransactions && { getRecentTransactions: rpc.getRecentTransactions.bind(rpc) };
+  const makers = new Map<string, NonNullable<ReturnType<typeof marketMakerEvidence>>>();
+  for (const wallet of history && churn.size ? await multiTokenWallets(history, [...churn.keys()], base, options.windowEnd) : []) {
+    makers.set(wallet, churn.get(wallet)!);
+    churn.delete(wallet);
+  }
   // Attribute only the actual pairs. Other trades by the same wallet or
   // an unrelated member of a shared funding cluster remain unflagged.
   const washSignatures = new Set([
@@ -213,13 +219,12 @@ export async function analyzePool(trades: readonly PoolTrade[], base: string, so
     ...clusters.flatMap(c => c.wash?.matched ?? []),
     ...[...churn.values()].flatMap(hit => hit.matched),
   ]);
-  const makers = new Map<string, NonNullable<ReturnType<typeof marketMakerEvidence>>>();
   const vaultTrades = normalized.filter(t => evidence.get(t.txHash)?.source === "vault");
   for (const wallet of new Set(vaultTrades.map(t => t.wallet))) {
     const maker = marketMakerEvidence(vaultTrades.filter(t => t.wallet === wallet));
     if (maker) makers.set(wallet, maker);
   }
-  const ruled = new Set([...churn.keys(), ...spam.keys(), ...wash.keys()]);
+  const ruled = new Set([...churn.keys(), ...spam.keys(), ...wash.keys(), ...makers.keys()]);
   const spread = positions ? findSpreadSandwiches(
     unique.filter(t => !outerLegs.has(t.txHash)), new Map(verified.map(t => [t.txHash, t.wallet])), positions, ruled,
   ) : [];
@@ -227,13 +232,12 @@ export async function analyzePool(trades: readonly PoolTrade[], base: string, so
   // Trading apps build identical transactions for unrelated customers, so their users cannot form a candidate group.
   const fleetPool: FleetTrade[] = verified.flatMap(t => {
     const a = evidence.get(t.txHash);
-    if (!a?.layout || a.tool?.kind === "app" || spreadLegs.has(t.txHash) || padding.has(t.wallet) ||
+    if (!a?.layout || a.tool?.kind === "app" || spreadLegs.has(t.txHash) || padding.has(t.wallet) || makers.has(t.wallet) ||
       spamSignatures.has(t.txHash) || washSignatures.has(t.txHash)) return [];
     return [{ ...t, layout: a.layout }];
   });
   const candidateFleets = fleetCandidates(fleetPool, unique.reduce((a, t) => a + t.volumeUsd, 0));
-  const fleets: Fleet[] = rpc.getRecentTransactions && candidateFleets.length
-    ? await confirmFleets({ getRecentTransactions: rpc.getRecentTransactions.bind(rpc) }, candidateFleets, base, options.windowEnd) : [];
+  const fleets: Fleet[] = history && candidateFleets.length ? await confirmFleets(history, candidateFleets, base, options.windowEnd) : [];
   const fleetSignatures = new Set(fleets.flatMap(f => f.matched));
   const rows = normalized.map((t, i) => {
     const a = evidence.get(t.txHash);
@@ -248,6 +252,7 @@ export async function analyzePool(trades: readonly PoolTrade[], base: string, so
     else if (outerLegs.has(t.txHash) || spreadLegs.has(t.txHash)) bucket = "possibleSandwich";
     else if (confirmed) {
       if (padding.has(t.wallet) || spamSignatures.has(t.txHash)) bucket = "makerPadding";
+      else if (makers.has(t.wallet)) bucket = "marketMaking";
       else if (washSignatures.has(t.txHash)) bucket = "suspectedWash";
       else if (fleetSignatures.has(t.txHash)) bucket = "coordinatedFleet";
       else bucket = "unflagged";

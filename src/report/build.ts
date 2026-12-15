@@ -73,7 +73,7 @@ function findings(analysis: Analysis): Finding[] {
     if (samePool.length) evidence.push(`${count(samePool.length, "trade")} bought from and sold back to this pool in a single transaction`);
     return {
       title: top ? `${count(churn.length, "wallet")} buying and selling in circles` : `${count(wallets.length, "wallet")} undoing their own trades`,
-      detail: "The wallet trades constantly and ends up holding almost what it started with. The volume is real on paper, but nobody took a position. Some market-making bots trade this way too.",
+      detail: "The wallet trades constantly and ends up holding almost what it started with. The volume is real on paper, but nobody took a position. When recent history shows a bot mostly trades other tokens, we label it market making instead.",
       evidence,
     };
   });
@@ -99,7 +99,7 @@ function findings(analysis: Analysis): Finding[] {
   }));
   push("marketMaking", (rows, wallets) => ({
     title: `${count(wallets.length, "market-making bot")}`,
-    detail: "A program keeps its own funds and trades both ways all the time, ending close to where it started. Market makers and bots that balance prices with another exchange work like this. It adds volume, but no lasting demand.",
+    detail: "A bot trades both ways all the time without building a large position. It works across many tokens, or from funds held by a program. Market makers and bots that balance prices with another exchange do this. It adds volume, but no lasting demand.",
     evidence: Object.values(analysis.makers).sort((a, b) => b.volumeUsd - a.volumeUsd).slice(0, 3).map(m =>
       `${m.buys.toLocaleString("en-US")} buys and ${m.sells.toLocaleString("en-US")} sells, ending with ${percent(m.netToGrossBase, 1)} of the tokens it moved`),
   }));

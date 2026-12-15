@@ -45,7 +45,7 @@ The server keeps a report for five minutes. Visitors who ask for the same addres
 |---|---|
 | Arbitrage | The trader bought and sold the token inside one transaction, through other pools, and ended with the same balance. |
 | Routing | The pool was one hop in a swap between two other tokens. |
-| Market making | A program-owned vault made at least 20 trades, at least 25% of them on each side, and ended within 15% of flat. |
+| Market making | A program-owned vault made at least 20 trades, at least 25% of them on each side, and ended within a third of flat. A wallet that meets the circular trading rule below also lands here if most of its recent token activity is in other tokens. |
 | Suspected wash | One wallet made at least 20 trades, and at least two a minute over the window, with at least 25% on each side, and ended within 15% of flat. Wallets that mostly trade against the previous trader are excluded. Repeated equal round trips at a loss, and buying and selling back to the same pool in one transaction, also count. |
 | Coordinated wallets | At least 10 wallets sent transactions with the same instruction layout, at least 60% of them both bought and sold, and together they made at least 25% of the pool's volume. The app then reads the recent history of eight of them. The label applies only if at least 80% trade nothing but this token. Transactions sent by known trading apps are excluded. |
 | Padding | One wallet made at least 20 trades with 80% under $1, or a burst of sub-dollar buys came from new wallets with the same funder. |

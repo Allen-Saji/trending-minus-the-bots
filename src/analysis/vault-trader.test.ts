@@ -28,7 +28,7 @@ describe("vault traders", () => {
     }));
     expect(marketMakerEvidence(trades(20))).toMatchObject({ buys: 20, sells: 20, netToGrossBase: 0 });
     expect(marketMakerEvidence(trades(5))).toBeNull();
-    expect(marketMakerEvidence(trades(20).slice(11, 29))).toBeNull();
+    expect(marketMakerEvidence(trades(20).slice(11, 30))).toBeNull();
   });
 });
 

@@ -157,14 +157,16 @@ export function paddingEvidence(trades: readonly WalletTrade[]) {
 }
 
 const MAKER_MIN_TRADES = 20;
+/** Looser than churn: a market maker's inventory drifts with the price. */
+const MAKER_MAX_NET_TO_GROSS = 1 / 3;
 
 /**
- * A program-run vault that keeps buying and selling and stays near flat. Market makers and bots that
+ * A program-run vault that keeps buying and selling and never builds a large position. Market makers and bots that
  * hedge on another exchange look like this. It is automation, but not evidence of fake volume.
  */
 export function marketMakerEvidence(trades: readonly WalletTrade[]) {
   if (trades.length < MAKER_MIN_TRADES) return null;
   const [f] = computeWalletFeatures(trades);
-  if (Math.min(f.buyCount, f.sellCount) < trades.length * CHURN_MIN_SIDE_SHARE || f.netToGrossBase > CHURN_MAX_NET_TO_GROSS) return null;
+  if (Math.min(f.buyCount, f.sellCount) < trades.length * CHURN_MIN_SIDE_SHARE || f.netToGrossBase > MAKER_MAX_NET_TO_GROSS) return null;
   return { trades: trades.length, buys: f.buyCount, sells: f.sellCount, netToGrossBase: f.netToGrossBase, volumeUsd: f.grossUsd };
 }

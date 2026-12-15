@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { IndexedTransaction } from "@/lib/solana/rpc";
-import { confirmFleets, fleetCandidates, otherTokenShare, type FleetTrade } from "./fleet";
+import { confirmFleets, fleetCandidates, multiTokenWallets, otherTokenShare, type FleetTrade } from "./fleet";
 
 const BASE = "base-token";
 const WSOL = "So11111111111111111111111111111111111111112";
@@ -50,5 +50,15 @@ describe("coordinated wallet groups", () => {
     expect(await confirmFleets(active, candidates, BASE)).toEqual([]);
     const offline = { getRecentTransactions: async () => { throw new Error("offline"); } };
     expect(await confirmFleets(offline, candidates, BASE)).toEqual([]);
+  });
+
+  it("separates bots that work across tokens, and leaves unreadable wallets alone", async () => {
+    const rpc = {
+      getRecentTransactions: async (w: string) => {
+        if (w === "offline") throw new Error("offline");
+        return w === "maker" ? [moved(w, "x"), moved(w, "y"), moved(w, BASE)] : [moved(w, BASE), moved(w, BASE), moved(w, BASE)];
+      },
+    };
+    expect(await multiTokenWallets(rpc, ["maker", "churner", "offline"], BASE)).toEqual(["maker"]);
   });
 });

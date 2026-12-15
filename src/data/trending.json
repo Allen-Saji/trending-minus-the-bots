@@ -3,7 +3,7 @@
   "from": 1797347437,
   "to": 1797351037
  },
- "generatedAt": "2026-12-15T16:27:29.850Z",
+ "generatedAt": "2026-12-15T16:45:14.418Z",
  "pools": [
   {
    "address": "HdngvFTYVLFETcmv5ND3G3upH4yNR5r6NLyFUJtYD5mo",
@@ -14,9 +14,9 @@
    "usd": {
     "real": 106551.47,
     "manufactured": 0,
-    "mechanical": 17257.26,
+    "mechanical": 17287.73,
     "sandwich": 0,
-    "unresolved": 1574.18
+    "unresolved": 1543.71
    }
   },
   {
@@ -84,9 +84,9 @@
    "usd": {
     "real": 42783.23,
     "manufactured": 0,
-    "mechanical": 25297.41,
+    "mechanical": 25297.52,
     "sandwich": 0,
-    "unresolved": 1.83
+    "unresolved": 1.71
    }
   },
   {
@@ -126,9 +126,9 @@
    "usd": {
     "real": 17103.23,
     "manufactured": 0,
-    "mechanical": 3182.36,
+    "mechanical": 3186.22,
     "sandwich": 0,
-    "unresolved": 48.31
+    "unresolved": 44.45
    }
   },
   {
@@ -196,9 +196,9 @@
    "usd": {
     "real": 12163.49,
     "manufactured": 0,
-    "mechanical": 1001.13,
+    "mechanical": 1089.89,
     "sandwich": 0,
-    "unresolved": 89.62
+    "unresolved": 0.86
    }
   },
   {
@@ -252,9 +252,9 @@
    "usd": {
     "real": 7123.86,
     "manufactured": 0,
-    "mechanical": 12193.57,
+    "mechanical": 12204.14,
     "sandwich": 0,
-    "unresolved": 249.98
+    "unresolved": 239.41
    }
   },
   {
