@@ -15,6 +15,8 @@ export interface WindowCaps {
   maxTradePages?: number;
   /** Helius history pages of 100 transactions, 10 credits each. */
   maxTransactionPages?: number;
+  /** Read the history as this many time slices in parallel. The page cap applies to the total. */
+  slices?: number;
 }
 
 export interface PoolWindow {
@@ -25,6 +27,8 @@ export interface PoolWindow {
   tradesTruncated: boolean;
   transactions: Map<string, IndexedTransaction>;
   transactionsTruncated: boolean;
+  /** Seconds of the window that were read in full. Trades outside them are left out. */
+  coveredSeconds: number;
 }
 
 /** End a window this many seconds before now, so both sources have indexed it. */
@@ -38,7 +42,8 @@ export function recentWindow(minutes: number, now = Date.now()): ObservationWind
 
 /**
  * The pool's base-token vault in a decoded trade: the non-signer token account
- * whose balance moved by the trade's base amount, opposite to the trader.
+ * whose balance moved by the trade's base amount, opposite to the trader. Some tokens
+ * take a fee on every transfer, so the vault can receive up to 10% less than was sent.
  */
 export function findBaseVault(tx: ParsedTransaction, trade: PoolTrade, base: string): string | null {
   const keys = tx.transaction.message.accountKeys;
@@ -57,7 +62,7 @@ export function findBaseVault(tx: ParsedTransaction, trade: PoolTrade, base: str
   const matches = [...change].filter(([, c]) => {
     if (!c.owner || signers.has(c.owner)) return false;
     const delta = Number(c.post - c.pre) / 10 ** c.decimals;
-    return Math.sign(delta) === expectedSign && Math.abs(Math.abs(delta) - amount) <= amount * 0.01;
+    return Math.sign(delta) === expectedSign && Math.abs(Math.abs(delta) - amount) <= amount * 0.1;
   });
   return matches.length === 1 ? keys[matches[0][0]]?.pubkey ?? null : null;
 }
@@ -68,14 +73,30 @@ async function readHistory(
   const transactions = new Map<string, IndexedTransaction>();
   let token: string | undefined;
   for (let page = 0; ; page++) {
-    if (page >= maxPages) return { transactions, truncated: true };
+    if (page >= maxPages) {
+      // The last second may be cut in half, so it does not count as read.
+      const reached = Math.max(window.from, ...[...transactions.values()].map(tx => tx.blockTime ?? window.from));
+      return { transactions, truncated: true, covered: [{ from: window.from, to: reached }] };
+    }
     const result = await rpc.getTransactionsForAddress(address, {
       fromTime: window.from, toTime: window.to, mint, paginationToken: token, limit: 100,
     });
     for (const tx of result.transactions) transactions.set(tx.transaction.signatures[0], tx);
-    if (!result.paginationToken || result.transactions.length < 100) return { transactions, truncated: false };
+    if (!result.paginationToken || result.transactions.length < 100) return { transactions, truncated: false, covered: [window] };
     token = result.paginationToken;
   }
+}
+
+/** The same history, split into equal time slices read side by side. */
+async function readSliced(
+  rpc: Pick<SolanaRpc, "getTransactionsForAddress">, address: string, mint: string | undefined, window: ObservationWindow, maxPages: number, slices: number,
+) {
+  const seconds = window.to - window.from;
+  const parts = Math.max(1, Math.min(slices, maxPages, seconds));
+  const results = await Promise.all(Array.from({ length: parts }, (_, i) => readHistory(rpc, address, mint, {
+    from: window.from + Math.floor((seconds * i) / parts), to: window.from + Math.floor((seconds * (i + 1)) / parts),
+  }, Math.floor(maxPages / parts))));
+  return { transactions: new Map(results.flatMap(r => [...r.transactions])), truncated: results.some(r => r.truncated), covered: results.flatMap(r => r.covered) };
 }
 
 /**
@@ -89,7 +110,7 @@ export async function fetchPoolWindow(
   window: ObservationWindow,
   caps: WindowCaps = {},
 ): Promise<PoolWindow> {
-  const { maxTradePages = 40, maxTransactionPages = 100 } = caps;
+  const { maxTradePages = 40, maxTransactionPages = 100, slices = 1 } = caps;
   const range = await cg.tradesRange(pool.address, {
     from: new Date(window.from * 1000),
     to: new Date(window.to * 1000),
@@ -99,7 +120,7 @@ export async function fetchPoolWindow(
   const trades = range.trades.filter((t) => t.timestamp >= window.from * 1000 && t.timestamp < window.to * 1000);
 
   let historyAddress = pool.address;
-  let history = await readHistory(rpc, pool.address, pool.baseTokenAddress, window, maxTransactionPages);
+  let history = await readSliced(rpc, pool.address, pool.baseTokenAddress, window, maxTransactionPages, slices);
   // Pools such as Raydium AMM v4 keep their vaults under a shared authority. Read the vault instead.
   if (history.transactions.size === 0 && trades.length > 0 && rpc.getTransaction) {
     for (const trade of trades.slice(0, 3)) {
@@ -108,10 +129,14 @@ export async function fetchPoolWindow(
       if (!vault) continue;
       historyAddress = vault;
       // The token transfer filter matches owners, not token accounts. Every transaction that names the vault is wanted anyway.
-      history = await readHistory(rpc, vault, undefined, window, maxTransactionPages);
+      history = await readSliced(rpc, vault, undefined, window, maxTransactionPages, slices);
       break;
     }
   }
-  const { transactions, truncated: transactionsTruncated } = history;
-  return { historyAddress, window, trades, tradesTruncated: range.truncated, transactions, transactionsTruncated };
+  const { transactions, truncated: transactionsTruncated, covered } = history;
+  const inRange = (at: number) => covered.some(c => at >= c.from * 1000 && at < c.to * 1000);
+  return {
+    historyAddress, window, trades: transactionsTruncated ? trades.filter(t => inRange(t.timestamp)) : trades,
+    coveredSeconds: covered.reduce((a, c) => a + c.to - c.from, 0), tradesTruncated: range.truncated, transactions, transactionsTruncated,
+  };
 }
