@@ -38,6 +38,8 @@ export interface AnalysisOptions {
   prefetched?: ReadonlyMap<string, IndexedTransaction>;
   /** Length of the observation window. Defaults to the span of the trades. */
   windowMs?: number;
+  /** Called when a check needs extra history, with what prompted it. */
+  onSuspects?: (suspects: { kind: "circular" | "group"; wallets: number }) => void;
   /** End of the window in unix seconds. Wallet histories are read up to this point. */
   windowEnd?: number;
   /** First-funding results from earlier runs. Funding history never changes, so the caller may persist this. */
@@ -208,6 +210,7 @@ export async function analyzePool(trades: readonly PoolTrade[], base: string, so
   const spamSignatures = new Set([...spam.values()].flatMap(hit => hit.matched));
   const history = rpc.getRecentTransactions && { getRecentTransactions: rpc.getRecentTransactions.bind(rpc) };
   const makers = new Map<string, NonNullable<ReturnType<typeof marketMakerEvidence>>>();
+  if (history && churn.size) options.onSuspects?.({ kind: "circular", wallets: churn.size });
   for (const wallet of history && churn.size ? await multiTokenWallets(history, [...churn.keys()], base, options.windowEnd) : []) {
     makers.set(wallet, churn.get(wallet)!);
     churn.delete(wallet);
@@ -237,6 +240,9 @@ export async function analyzePool(trades: readonly PoolTrade[], base: string, so
     return [{ ...t, layout: a.layout }];
   });
   const candidateFleets = fleetCandidates(fleetPool, unique.reduce((a, t) => a + t.volumeUsd, 0));
+  if (history && candidateFleets.length) {
+    options.onSuspects?.({ kind: "group", wallets: candidateFleets.reduce((a, f) => a + f.wallets.length, 0) });
+  }
   const fleets: Fleet[] = history && candidateFleets.length ? await confirmFleets(history, candidateFleets, base, options.windowEnd) : [];
   const fleetSignatures = new Set(fleets.flatMap(f => f.matched));
   const rows = normalized.map((t, i) => {

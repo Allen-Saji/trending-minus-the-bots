@@ -61,6 +61,9 @@ export interface TimelineSlot extends Record<Group, number> {
   priceUsd: number | null;
 }
 
+/** One trade in the live view: position in the window (0 to 1), USD, 1 for a buy, wallet number, index into BUCKETS. */
+export type TraceDot = [at: number, usd: number, buy: 0 | 1, wallet: number, bucket: number];
+
 export interface PoolReport {
   pool: PoolFacts;
   /** Set when the visitor pasted a token and this is its busiest pool. */
@@ -84,10 +87,15 @@ export interface PoolReport {
   timeline: TimelineSlot[];
   wallets: WalletRow[];
   trades: TradeRow[];
+  trace: TraceDot[];
   coverage: { volumeShare: number | null; truncated: boolean; coveredSeconds: number; mispriced: Amount };
 }
 
 export type ReportEvent =
-  | { type: "progress"; step: "pool" | "history" | "classify"; message: string }
+  | { type: "pool"; pool: PoolFacts; minutes: number }
+  | { type: "trades"; total: number; usd: number; dots: [at: number, usd: number, buy: 0 | 1][] }
+  | { type: "transactions"; opened: number; signatures: string[] }
+  | { type: "classify" }
+  | { type: "suspects"; kind: "circular" | "group"; wallets: number }
   | { type: "report"; report: PoolReport }
   | { type: "error"; message: string };

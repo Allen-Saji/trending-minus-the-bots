@@ -6,21 +6,21 @@ import { CoinGeckoClient } from "@/lib/coingecko/client";
 import type { Pool } from "@/lib/coingecko/types";
 import { readServerEnv } from "@/lib/env";
 import { SolanaRpc } from "@/lib/solana/rpc";
-import { buildReport } from "./build";
-import { count, duration } from "./format";
+import { buildReport, poolFacts, tracePoint, traceSample } from "./build";
 import { isLowercased, isSolanaAddress } from "./pool-input";
 import type { PoolReport, ReportEvent } from "./types";
 
 /** A problem the visitor can understand and act on. Other errors stay generic, because they may describe the RPC. */
 export class ReportError extends Error {}
 
-type Progress = Extract<ReportEvent, { type: "progress" }>;
+type Progress = Exclude<ReportEvent, { type: "report" | "error" }>;
 type Listener = (event: Progress) => void;
 
 interface Job {
   promise: Promise<PoolReport>;
   listeners: Set<Listener>;
-  last?: Progress;
+  /** Everything sent so far, so a visitor who joins late sees the same story. */
+  sent: Progress[];
 }
 
 const REPORT_TTL_MS = 5 * 60_000;
@@ -86,25 +86,41 @@ async function findPool(cg: CoinGeckoClient, address: string): Promise<{ pool: P
 async function run(input: string, emit: Listener): Promise<PoolReport> {
   const { cg, rpc } = getClients();
   checkBudget(rpc);
-  emit({ type: "progress", step: "pool", message: "Looking up the pool on CoinGecko" });
   const { pool, fromToken } = await findPool(cg, isSolanaAddress(input) ? input : await restoreCase(input));
+  const minutes = windowMinutes(pool);
+  emit({ type: "pool", pool: poolFacts(pool), minutes });
 
-  const window = recentWindow(windowMinutes(pool));
-  emit({ type: "progress", step: "history", message: `Reading the last ${duration(window.to - window.from)} of ${pool.name} from Solana` });
-  const data = await fetchPoolWindow(cg, rpc, pool, window, { maxTradePages: 20, maxTransactionPages: 48, slices: 6 });
+  const window = recentWindow(minutes);
+  let opened = 0;
+  const data = await fetchPoolWindow(cg, rpc, pool, window, {
+    maxTradePages: 20, maxTransactionPages: 48, slices: 6,
+    onTrades: trades => {
+      const priced = trades.filter(t => !t.isAnomalous);
+      emit({
+        type: "trades", total: priced.length, usd: priced.reduce((a, t) => a + t.volumeUsd, 0),
+        dots: traceSample(priced).map(t => [...tracePoint(t, window), t.toToken === pool.baseTokenAddress ? 1 : 0]),
+      });
+    },
+    onTransactions: signatures => {
+      opened += signatures.length;
+      emit({ type: "transactions", opened, signatures: signatures.slice(-6) });
+    },
+  });
 
-  emit({ type: "progress", step: "classify", message: `Sorting ${count(data.trades.length, "trade")}` });
+  emit({ type: "classify" });
   const analysis = await analyzePool(data.trades, pool.baseTokenAddress, rpc, {
     pool: pool.address, prefetched: data.transactions, fundingCache, maxFundingChecks: 8, maxLookups: 60,
     windowMs: data.coveredSeconds * 1000, windowEnd: window.to,
+    onSuspects: suspects => emit({ type: "suspects", ...suspects }),
   });
   return buildReport(pool, data, analysis, { fromToken });
 }
 
 function start(address: string): Job {
   const listeners = new Set<Listener>();
+  const sent: Progress[] = [];
   const emit: Listener = event => {
-    job.last = event;
+    sent.push(event);
     for (const listener of listeners) listener(event);
   };
   const promise = Promise.resolve().then(() => run(address, emit)).then(report => {
@@ -112,7 +128,7 @@ function start(address: string): Job {
     while (reports.size > MAX_CACHED_REPORTS) reports.delete(reports.keys().next().value!);
     return report;
   }).finally(() => running.delete(address));
-  const job: Job = { promise, listeners };
+  const job: Job = { promise, listeners, sent };
   running.set(address, job);
   return job;
 }
@@ -125,7 +141,7 @@ export async function getReport(address: string, onProgress: Listener = () => {}
 
   const job = running.get(address) ?? start(address);
   job.listeners.add(onProgress);
-  if (job.last) onProgress(job.last);
+  for (const event of job.sent) onProgress(event);
   try {
     return await job.promise;
   } finally {

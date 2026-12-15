@@ -2,8 +2,8 @@ import type { analyzePool } from "@/analysis/analyze-pool";
 import type { ToolKind } from "@/analysis/tool-addresses";
 import type { PoolWindow } from "@/analysis/window";
 import type { Pool } from "@/lib/coingecko/types";
-import { count, duration, GROUP_OF, GROUPS, percent, usd } from "./format";
-import type { Amount, Bucket, Finding, Group, PoolReport, TimelineSlot, TradeRow, WalletRow } from "./types";
+import { BUCKETS, count, duration, GROUP_OF, GROUPS, percent, usd } from "./format";
+import type { Amount, Bucket, Finding, Group, PoolFacts, PoolReport, TimelineSlot, TraceDot, TradeRow, WalletRow } from "./types";
 
 type Analysis = Awaited<ReturnType<typeof analyzePool>>;
 type Row = Analysis["rows"][number];
@@ -12,7 +12,6 @@ const TIMELINE_SLOTS = 30;
 const MAX_WALLETS = 25;
 const TRADES_PER_BUCKET = 60;
 const MIN_TRADES_FOR_VERDICT = 20;
-const BUCKETS = Object.keys(GROUP_OF) as Bucket[];
 
 const add = (rows: readonly Row[]) => rows.reduce((a, r) => a + r.volumeUsd, 0);
 const amount = (rows: readonly Row[]): Amount => ({ usd: add(rows), trades: rows.length });
@@ -174,12 +173,51 @@ function tradeRows(rows: readonly Row[]): TradeRow[] {
     .map(r => ({ tx: r.txHash, at: r.timestamp, side: r.side, usd: r.volumeUsd, wallet: r.wallet, bucket: r.bucket, tool: r.tool?.name ?? "Unknown" }));
 }
 
+const MAX_DOTS = 1_100;
+const LARGEST_DOTS = 250;
+
+/** The trades the live view draws: all of them, or the largest plus an even spread of the rest. */
+export function traceSample<T extends { volumeUsd: number; isAnomalous: boolean }>(trades: readonly T[]): T[] {
+  const usable = trades.filter(t => !t.isAnomalous);
+  if (usable.length <= MAX_DOTS) return usable;
+  const largest = new Set([...usable].sort((a, b) => b.volumeUsd - a.volumeUsd).slice(0, LARGEST_DOTS));
+  const rest = usable.filter(t => !largest.has(t));
+  const step = rest.length / (MAX_DOTS - LARGEST_DOTS);
+  const kept = new Set(Array.from({ length: MAX_DOTS - LARGEST_DOTS }, (_, i) => rest[Math.floor(i * step)]));
+  return usable.filter(t => largest.has(t) || kept.has(t));
+}
+
+export function tracePoint(trade: { timestamp: number; volumeUsd: number }, window: PoolReport["window"]): [at: number, usd: number] {
+  const at = (trade.timestamp / 1000 - window.from) / (window.to - window.from);
+  return [Math.round(Math.min(1, Math.max(0, at)) * 1e4) / 1e4, Math.round(trade.volumeUsd * 100) / 100];
+}
+
+function traceDots(rows: readonly Row[], window: PoolReport["window"]): TraceDot[] {
+  const wallets = new Map<string, number>();
+  return traceSample(rows).map(r => {
+    if (!wallets.has(r.wallet)) wallets.set(r.wallet, wallets.size);
+    return [...tracePoint(r, window), r.side === "buy" ? 1 : 0, wallets.get(r.wallet)!, BUCKETS.indexOf(r.bucket)];
+  });
+}
+
 function toolRows(rows: readonly Row[]): PoolReport["tools"] {
   // Unlabeled programs are folded together: their addresses mean nothing at a glance.
   const name = (r: Row) => r.tool?.kind === "custom" ? "Unlabeled programs" : r.tool?.name ?? "Unknown";
   return [...groupBy(rows, name)].map(([tool, own]) => ({
     name: tool, kind: own[0].tool?.kind ?? ("unknown" as ToolKind), ...amount(own), wallets: new Set(own.map(r => r.wallet)).size,
   })).sort((a, b) => b.usd - a.usd);
+}
+
+export function poolFacts(pool: Pool): PoolFacts {
+  return {
+    address: pool.address, name: pool.name, dex: pool.dex, createdAt: pool.createdAt,
+    token: {
+      address: pool.baseTokenAddress, name: pool.baseToken?.name ?? pool.name,
+      symbol: pool.baseToken?.symbol ?? pool.name.split(" / ")[0], imageUrl: pool.baseToken?.imageUrl ?? null,
+    },
+    priceUsd: pool.priceUsd, priceChange24hPct: pool.priceChange24hPct, fdvUsd: pool.fdvUsd,
+    reserveUsd: pool.reserveUsd, volume24hUsd: pool.volumeUsd.h24,
+  };
 }
 
 export function buildReport(
@@ -195,15 +233,7 @@ export function buildReport(
   const realByWallet = [...groupBy(real, r => r.wallet).values()].map(add).sort((a, b) => b - a);
   const found = findings(analysis);
   return {
-    pool: {
-      address: pool.address, name: pool.name, dex: pool.dex, createdAt: pool.createdAt,
-      token: {
-        address: pool.baseTokenAddress, name: pool.baseToken?.name ?? pool.name,
-        symbol: pool.baseToken?.symbol ?? pool.name.split(" / ")[0], imageUrl: pool.baseToken?.imageUrl ?? null,
-      },
-      priceUsd: pool.priceUsd, priceChange24hPct: pool.priceChange24hPct, fdvUsd: pool.fdvUsd,
-      reserveUsd: pool.reserveUsd, volume24hUsd: pool.volumeUsd.h24,
-    },
+    pool: poolFacts(pool),
     fromToken: options.fromToken ?? false,
     window, generatedAt: (options.now ?? new Date()).toISOString(),
     total, groups, buckets, findings: found,
@@ -213,7 +243,7 @@ export function buildReport(
       wallets: realByWallet.length, medianTradeUsd: median(real.map(r => r.volumeUsd)),
       topTenShare: realByWallet.length && groups.real.usd ? realByWallet.slice(0, 10).reduce((a, b) => a + b, 0) / groups.real.usd : null,
     },
-    tools: toolRows(rows), timeline: timeline(rows, window), wallets: walletRows(rows), trades: tradeRows(rows),
+    tools: toolRows(rows), timeline: timeline(rows, window), wallets: walletRows(rows), trades: tradeRows(rows), trace: traceDots(rows, window),
     coverage: {
       volumeShare: analysis.coverage.volumeCoverage, truncated: data.tradesTruncated || data.transactionsTruncated, coveredSeconds: data.coveredSeconds,
       mispriced: analysis.mispriced,

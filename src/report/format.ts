@@ -12,6 +12,8 @@ export const GROUP_OF: Record<Bucket, Group> = {
   unresolved: "unresolved",
 };
 
+export const BUCKETS = Object.keys(GROUP_OF) as Bucket[];
+
 /** Fixed display order. Colors follow the group, never its size. */
 export const GROUPS: readonly Group[] = ["real", "manufactured", "mechanical", "sandwich", "unresolved"];
 
