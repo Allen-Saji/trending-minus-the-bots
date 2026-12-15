@@ -48,4 +48,19 @@ describe("fetchJson network failures", () => {
     expect(JSON.stringify(error)).not.toContain("secret");
     expect((error as Error).cause).toBeUndefined();
   });
+
+  it("retries when a connection stalls halfway through the body", async () => {
+    let calls = 0;
+    const impl: typeof fetch = async (_url, init) => {
+      if (calls++) return Response.json({ ok: true });
+      return new Response(new ReadableStream({
+        start(controller) {
+          controller.enqueue(new TextEncoder().encode("{"));
+          init!.signal!.addEventListener("abort", () => controller.error(init!.signal!.reason));
+        },
+      }));
+    };
+    await expect(fetchJson("https://example.test/x", { target: "t", fetchImpl: impl, sleep: noSleep, timeoutMs: 20 })).resolves.toEqual({ ok: true });
+    expect(calls).toBe(2);
+  });
 });

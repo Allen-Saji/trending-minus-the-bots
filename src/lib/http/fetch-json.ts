@@ -31,6 +31,8 @@ export interface FetchJsonOptions {
   target: string;
   limiter?: RateLimiter;
   maxRetries?: number;
+  /** Limit for one attempt, response body included. */
+  timeoutMs?: number;
   fetchImpl?: typeof fetch;
   sleep?: Sleep;
 }
@@ -46,20 +48,22 @@ function retryDelayMs(attempt: number, retryAfter: string | null): number {
 
 /** GET/POST returning parsed JSON, with rate limiting and retries on transient failures. */
 export async function fetchJson(url: string, options: FetchJsonOptions): Promise<unknown> {
-  const { init, target, limiter, maxRetries = 4, fetchImpl = fetch, sleep = defaultSleep } = options;
+  const { init, target, limiter, maxRetries = 4, timeoutMs = 15_000, fetchImpl = fetch, sleep = defaultSleep } = options;
 
   for (let attempt = 0; ; attempt++) {
     await limiter?.acquire();
     let response: Response;
+    let text: string | undefined;
     try {
-      response = await fetchImpl(url, init);
+      response = await fetchImpl(url, { ...init, signal: AbortSignal.timeout(timeoutMs) });
+      if (response.ok) text = await response.text();
     } catch (error) {
       if (attempt >= maxRetries) throw new NetworkError(target, error);
       await sleep(retryDelayMs(attempt, null));
       continue;
     }
 
-    if (response.ok) return response.json();
+    if (text !== undefined) return JSON.parse(text);
 
     if (RETRYABLE.has(response.status) && attempt < maxRetries) {
       await response.body?.cancel();
