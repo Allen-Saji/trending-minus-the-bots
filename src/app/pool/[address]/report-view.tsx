@@ -58,7 +58,7 @@ function Facts({ report: { pool, generatedAt, fromToken } }: { report: PoolRepor
   );
 }
 
-function Verdict({ report }: { report: PoolReport }) {
+function Verdict({ report, onReplay }: { report: PoolReport; onReplay?: () => void }) {
   const { groups, total, verdict } = report;
   const present = GROUPS.filter(g => groups[g].usd > 0);
   return (
@@ -86,6 +86,7 @@ function Verdict({ report }: { report: PoolReport }) {
           </ul>
         </>
       )}
+      {onReplay && <button className="more" onClick={onReplay}>Watch the analysis again</button>}
     </section>
   );
 }
@@ -224,12 +225,12 @@ function Trades({ report }: { report: PoolReport }) {
   );
 }
 
-export function ReportView({ report }: { report: PoolReport }) {
+export function ReportView({ report, onReplay }: { report: PoolReport; onReplay?: () => void }) {
   const { window, coverage, total } = report;
   return (
     <>
       <Facts report={report}/>
-      <Verdict report={report}/>
+      <Verdict report={report} onReplay={onReplay}/>
       <Findings report={report}/>
       {total.trades > 0 && (
         <section>
