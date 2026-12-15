@@ -2,7 +2,7 @@ import type { ParsedTransaction } from "@/lib/solana/schemas";
 import type { TransactionSummary } from "@/lib/solana/transaction";
 import { tokenTransfers, type TokenTransfer } from "@/lib/solana/transfers";
 
-const WSOL = "So11111111111111111111111111111111111111112";
+export const WSOL = "So11111111111111111111111111111111111111112";
 const USDC = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
 
 interface Swap {
@@ -138,6 +138,60 @@ export function findIndirect(
     const quoteNet = signerQuoteNet(summary, wallet, quote);
     // Swapped one other token for another, or quote for another token (or back), with the base only in transit.
     if ((gained && (spent || quoteNet < 0)) || (spent && quoteNet > 0)) return { kind: "hop", wallet };
+  }
+  return null;
+}
+
+/** Room for decimal rounding only. */
+const MIRROR_TOLERANCE = 1e-5;
+
+/**
+ * A program-owned account that swapped directly with the pool: it gained exactly what the
+ * pool gave and paid what the pool received. Trading bots keep their funds this way, so no signer
+ * ever holds the token. The match must be near exact: another pool on a break-even arbitrage route
+ * comes within a percent, but the route's profit and fees keep it from being equal.
+ */
+export function findVaultTrader(
+  summary: TransactionSummary, base: string, quote: string, baseDelta: number, quoteDelta: number,
+): string | null {
+  if (summary.failed || !baseDelta || !quoteDelta) return null;
+  const same = (value: number, target: number) => Math.abs(value - target) <= Math.abs(target) * MIRROR_TOLERANCE;
+  const owners = summary.tokenDeltas.filter(d => d.mint === base && !summary.signers.includes(d.owner) && same(d.delta, baseDelta));
+  if (owners.length !== 1) return null;
+  const changes = summary.tokenDeltas.filter(d => d.owner === owners[0].owner);
+  const paid = changes.find(d => d.mint === quote);
+  return changes.length === 2 && paid && same(paid.delta, quoteDelta) ? owners[0].owner : null;
+}
+
+/**
+ * Wallets usually hold SOL natively, so a swap in a SOL-based pool leaves their wrapped balance unchanged.
+ * Count native SOL as the token, and ignore changes too small to be the trade, such as fees and rent.
+ */
+export function withNativeSol(summary: TransactionSummary, tradeAmount: number): TransactionSummary {
+  const rest = summary.tokenDeltas.filter(d => d.mint !== WSOL || !summary.signers.includes(d.owner));
+  const native = summary.signers.flatMap(owner => {
+    const wrapped = summary.tokenDeltas.find(d => d.owner === owner && d.mint === WSOL)?.delta ?? 0;
+    const fee = owner === summary.feePayer ? summary.feeLamports : 0;
+    const delta = wrapped + ((summary.solDeltas.get(owner) ?? 0) + fee) / 1e9;
+    return Math.abs(delta) > tradeAmount * 0.05 ? [{ owner, mint: WSOL, delta }] : [];
+  });
+  return { ...summary, tokenDeltas: [...rest, ...native] };
+}
+
+/**
+ * A relayed route where no signer holds any of the tokens. The base went to a next pool, which paid out a
+ * third token to someone outside this pair. If that third token had come back to the quote side instead, the
+ * account could be a smart wallet buying with it, so that case is left alone.
+ */
+export function findRelayedHop(summary: TransactionSummary, base: string, quote: string, baseDelta: number): string | null {
+  if (summary.failed || !baseDelta) return null;
+  const pairTokens = new Set([base, quote, WSOL]);
+  const changes = (owner: string) => summary.tokenDeltas.filter(d => d.owner === owner);
+  for (const next of summary.tokenDeltas) {
+    if (next.mint !== base || summary.signers.includes(next.owner) || Math.abs(next.delta - baseDelta) > Math.abs(baseDelta) * 0.01) continue;
+    const third = changes(next.owner).find(d => !pairTokens.has(d.mint) && Math.sign(d.delta) === -Math.sign(baseDelta));
+    if (third && summary.tokenDeltas.some(d => d.mint === third.mint && d.owner !== next.owner &&
+      Math.sign(d.delta) === -Math.sign(third.delta) && !changes(d.owner).some(c => c.mint === quote))) return summary.feePayer;
   }
   return null;
 }

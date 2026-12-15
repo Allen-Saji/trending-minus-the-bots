@@ -155,3 +155,16 @@ export function paddingEvidence(trades: readonly WalletTrade[]) {
   if (tiny.length < trades.length * PADDING_TINY_SHARE) return null;
   return { rule: "tiny-trade-spam" as const, matched: tiny.map(t => t.txHash), trades: trades.length, tinyTrades: tiny.length };
 }
+
+const MAKER_MIN_TRADES = 20;
+
+/**
+ * A program-run vault that keeps buying and selling and stays near flat. Market makers and bots that
+ * hedge on another exchange look like this. It is automation, but not evidence of fake volume.
+ */
+export function marketMakerEvidence(trades: readonly WalletTrade[]) {
+  if (trades.length < MAKER_MIN_TRADES) return null;
+  const [f] = computeWalletFeatures(trades);
+  if (Math.min(f.buyCount, f.sellCount) < trades.length * CHURN_MIN_SIDE_SHARE || f.netToGrossBase > CHURN_MAX_NET_TO_GROSS) return null;
+  return { trades: trades.length, buys: f.buyCount, sells: f.sellCount, netToGrossBase: f.netToGrossBase, volumeUsd: f.grossUsd };
+}

@@ -75,3 +75,72 @@ export async function inspectSandwiches(
   }
   return { matches, candidates, checked, unavailable };
 }
+
+const SPREAD_MAX_SLOTS = 8;
+const SPREAD_SIZE_TOLERANCE = 0.1;
+
+export interface SpreadSandwich {
+  slot: number;
+  slots: number;
+  wallet: string;
+  entries: string[];
+  victims: string[];
+  exits: string[];
+  grossQuoteGain: number;
+}
+
+/**
+ * Sandwiches whose legs land in different slots or are split over several swaps.
+ * Within 8 slots one wallet buys, others buy at a worse price, and the wallet sells
+ * the same amount (10% tolerance) for more than it paid. Leg matching follows the
+ * instance rules in arXiv 2612.13805. The result is a pattern, not proof of intent:
+ * a lucky three-second flip looks the same.
+ */
+export function findSpreadSandwiches(
+  trades: readonly PoolTrade[],
+  traders: ReadonlyMap<string, string>,
+  positions: ReadonlyMap<string, number>,
+  skipWallets: ReadonlySet<string> = new Set(),
+): SpreadSandwich[] {
+  const ordered = trades.filter(t => traders.has(t.txHash) && positions.has(t.txHash) && t.fromAmount > 0 && t.toAmount > 0)
+    .sort((a, b) => a.slot - b.slot || positions.get(a.txHash)! - positions.get(b.txHash)!);
+  const found: SpreadSandwich[] = [];
+  const used = new Set<string>();
+  for (const [i, first] of ordered.entries()) {
+    const wallet = traders.get(first.txHash)!;
+    if (first.kind !== "buy" || used.has(first.txHash) || skipWallets.has(wallet)) continue;
+    const entries = [first], victims: PoolTrade[] = [], exits: PoolTrade[] = [];
+    let bought = first.toAmount, paid = first.fromAmount, sold = 0, received = 0;
+    for (const t of ordered.slice(i + 1)) {
+      if (t.slot - first.slot > SPREAD_MAX_SLOTS) break;
+      if (traders.get(t.txHash) !== wallet) {
+        if (t.kind === "buy" && !exits.length) victims.push(t);
+        continue;
+      }
+      if (t.kind === "buy") {
+        if (victims.length) break;
+        entries.push(t);
+        bought += t.toAmount;
+        paid += t.fromAmount;
+        continue;
+      }
+      if (!victims.length) break;
+      exits.push(t);
+      sold += t.fromAmount;
+      received += t.toAmount;
+      if (sold > bought * (1 + SPREAD_SIZE_TOLERANCE)) break;
+      if (sold < bought * (1 - SPREAD_SIZE_TOLERANCE)) continue;
+      const worse = victims.filter(v => v.fromAmount / v.toAmount > paid / bought);
+      if (received > paid && worse.length) {
+        for (const leg of [...entries, ...exits]) used.add(leg.txHash);
+        found.push({
+          slot: first.slot, slots: t.slot - first.slot + 1, wallet,
+          entries: entries.map(e => e.txHash), victims: worse.map(v => v.txHash), exits: exits.map(e => e.txHash),
+          grossQuoteGain: received - paid,
+        });
+      }
+      break;
+    }
+  }
+  return found;
+}

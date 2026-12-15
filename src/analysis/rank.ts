@@ -3,8 +3,8 @@ import type { Bucket } from "./analyze-pool";
 /** Below this share of USD volume attributed to a trader or route, a pool's position is marked uncertain. */
 export const LOW_COVERAGE = 0.8;
 
-const MECHANICAL: Bucket[] = ["arbitrage", "routing", "possibleSandwich"];
-const MANIPULATION: Bucket[] = ["suspectedWash", "makerPadding"];
+const MECHANICAL: Bucket[] = ["arbitrage", "marketMaking", "routing", "possibleSandwich"];
+const MANIPULATION: Bucket[] = ["suspectedWash", "coordinatedFleet", "makerPadding"];
 
 export interface RankInput {
   address: string;
@@ -25,7 +25,7 @@ export interface RankedPool {
   unverifiedUsd: number;
   /** Arbitrage, routing and possible sandwiches: real activity, not demand for the token. */
   mechanicalUsd: number;
-  /** Suspected wash trading and padding. */
+  /** Suspected wash trading, coordinated fleets and padding. */
   manipulationUsd: number;
   /** (organic + unverified) / total, or null without trades. */
   notFlaggedShare: number | null;
